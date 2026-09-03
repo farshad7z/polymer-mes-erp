@@ -1,0 +1,324 @@
+﻿@page "/inventory/categories"
+@rendermode InteractiveServer
+
+@* ============================================================
+    مجوز موردنیاز: مدیریت دسته‌بندی کالاها (Category_Manage)
+    ============================================================
+    این صفحه فقط برای کاربرانی قابل‌دسترس است که مجوز
+    "Inventory.Category.Manage" را داشته باشند.
+    در غیر این صورت، کاربر با خطای 403 (Forbidden) مواجه می‌شود.
+
+⚠️ طبق سند ۳، بخش ۳، دسته‌بندی‌های کالا همیشه اختصاصی هر شرکت
+    هستند و هیچ دسته‌بندی سراسری مشترک بین شرکت‌ها وجود ندارد.
+    ============================================================ *@
+@attribute [Authorize(Policy = "Inventory.Category.Manage")]
+
+@* ============================================================
+    تزریق وابستگی‌ها (Dependency Injection)
+    ============================================================ *@
+@inject IInventoryService InventoryService
+@inject ISnackbar Snackbar
+
+<PageTitle>مدیریت دسته‌بندی کالا</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="mt-4">
+    <!-- ============================================================
+         عنوان صفحه
+         ============================================================ -->
+    <MudText Typo="Typo.h4" Class="mb-4">مدیریت دسته‌بندی کالا</MudText>
+
+    <!-- ============================================================
+         فرم ایجاد دسته‌بندی جدید
+         ============================================================ -->
+    <MudPaper Class="pa-4 mb-4" Elevation="2">
+        <!-- ============================================================
+             فیلد نام دسته‌بندی (Name)
+             ============================================================
+             ⚠️ نام دسته‌بندی نمی‌تواند خالی باشد و در سطح (TenantId, ParentCategoryId)
+             باید یکتا باشد. این اعتبارسنجی در Backend انجام می‌شود.
+             ============================================================ -->
+        <MudTextField @bind-Value="_newCategoryName" Label="نام دسته‌بندی جدید" Class="mb-3" />
+
+        <!-- ============================================================
+             انتخاب دسته والد (Parent Category) — اختیاری
+             ============================================================
+             ⚠️ طبق سند ۳، بخش ۳، ساختار درختی اختیاری است و شرکت‌های
+             کوچک‌تر می‌توانند فقط یک سطح ساده داشته باشند (والد null).
+
+گزینه‌ی «بدون والد — دسته ریشه» همیشه اول لیست قرار دارد
+             تا کاربر بتواند یک دسته‌بندی سطح اول ایجاد کند.
+             ============================================================ -->
+        <MudSelect T="Guid?" @bind-Value="_selectedParentId" Label="دسته والد (اختیاری)" Class="mb-3">
+            <MudSelectItem T="Guid?" Value="@((Guid?)null)">
+                — بدون والد (دسته ریشه) —
+            </MudSelectItem>
+            @if (_categories is not null)
+            {
+                @foreach (var category in _categories)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">
+                        @category.Name
+                    </MudSelectItem>
+                }
+            }
+        </MudSelect>
+
+        <!-- ============================================================
+             دکمه‌ی افزودن دسته‌بندی
+             ============================================================
+             در حین عملیات ایجاد (Creating) غیرفعال می‌شود تا از
+             ارسال مجدد (Double Submit) جلوگیری شود.
+             ============================================================ -->
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   OnClick="HandleCreateAsync" Disabled="_isCreating">
+            افزودن دسته‌بندی
+        </MudButton>
+    </MudPaper>
+
+    <!-- ============================================================
+         نمایش وضعیت‌های مختلف صفحه (Loading, Empty, Data)
+         ============================================================ -->
+    <!-- ۱. وضعیت بارگذاری (Loading) — در حال دریافت داده از سرور -->
+    @if (_categories is null)
+    {
+        <MudProgressCircular Indeterminate="true" Class="mx-auto" />
+    }
+    else
+    {
+        <!-- ============================================================
+             لیست دسته‌بندی‌های موجود
+             ============================================================
+             - هر آیتم شامل نام دسته‌بندی و (در صورت وجود) نام والد
+             - ساختار درختی به‌صورت فلت (Flat) نمایش داده می‌شود
+             - در صورت نیاز به نمایش تورفتگی، می‌توان از ParentCategoryId استفاده کرد
+             ============================================================ -->
+        <MudList T="CategoryOptionResponse">
+            @foreach (var category in _categories)
+            {
+                <MudListItem T="CategoryOptionResponse">
+                    @category.Name
+
+                    <!-- ============================================================
+                         نمایش والد (در صورت وجود)
+                         ============================================================
+                         ⚠️ اگر دسته‌بندی والد حذف شده باشد (که نباید رخ دهد)،
+                         FirstOrDefault مقدار null برمی‌گرداند و عبارت «زیرمجموعه‌ی [نامشخص]»
+                         نمایش داده می‌شود. این یک Edge Case برای حفظ یکپارچگی نمایشی است.
+                         ============================================================ -->
+                    @if (category.ParentCategoryId is not null)
+                    {
+                        var parentName = _categories.FirstOrDefault(c => c.Id == category.ParentCategoryId)?.Name;
+                        <MudText Typo="Typo.caption" Class="ml-2">
+                            (زیرمجموعه‌ی @(parentName ?? "[نامشخص]"))
+                        </MudText>
+                    }
+                </MudListItem>
+            }
+        </MudList>
+
+        <!-- ============================================================
+             پیام خالی (در صورت عدم وجود دسته‌بندی)
+             ============================================================ -->
+        @if (_categories.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info" Class="mt-3">
+                هیچ دسته‌بندی‌ای ثبت نشده است. از فرم بالا برای ایجاد
+                اولین دسته‌بندی استفاده کنید.
+            </MudAlert>
+        }
+    }
+</MudContainer>
+
+@code {
+    // ================================================================
+    // متغیرهای سطح صفحه (Page Variables)
+    // ================================================================
+
+    /// <summary>
+    /// لیست دسته‌بندی‌های بارگذاری‌شده از سرور.
+    /// </summary>
+    /// <remarks>
+    /// مقدار <c>null</c> به معنی «در حال بارگذاری» است.
+    /// لیست خالی ([]) به معنی «هیچ دسته‌بندی‌ای وجود ندارد».
+    /// </remarks>
+    private List<CategoryOptionResponse>? _categories;
+
+    /// <summary>
+    /// نام دسته‌بندی جدید که کاربر در فرم وارد می‌کند.
+    /// </summary>
+    private string _newCategoryName = "";
+
+    /// <summary>
+    /// شناسهٔ دسته والد انتخاب‌شده در Dropdown (اختیاری).
+    /// </summary>
+    /// <remarks>
+    /// مقدار <c>null</c> به معنی «دسته ریشه» (سطح اول) است.
+    /// </remarks>
+    private Guid? _selectedParentId;
+
+    /// <summary>
+    /// وضعیت در حال ایجاد — برای غیرفعال‌سازی دکمه و جلوگیری از ارسال مجدد.
+    /// </summary>
+    private bool _isCreating;
+
+    // ================================================================
+    // چرخه‌ی حیات کامپوننت (Component Lifecycle)
+    // ================================================================
+
+    /// <summary>
+    /// بارگذاری اولیه‌ی صفحه — اجرا در زمان Initialize کامپوننت.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریو:</b></para>
+    /// کاربر به صفحه‌ی «مدیریت دسته‌بندی کالا» وارد می‌شود.
+    /// سیستم به‌طور خودکار لیست دسته‌بندی‌های موجود را از سرور بارگذاری می‌کند.
+    /// <para/>
+    /// <b>جریان اجرا:</b>
+    /// <list type="number">
+    /// <item>صفحه Render می‌شود و <see cref="MudProgressCircular"/> (چرخ‌اندازه) نمایش داده می‌شود.</item>
+    /// <item>متد <see cref="LoadCategoriesAsync"/> فراخوانی می‌شود.</item>
+    /// <item>پس از دریافت داده، لیست دسته‌بندی‌ها نمایش داده می‌شود.</item>
+    /// </list>
+    /// </remarks>
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCategoriesAsync();
+    }
+
+    // ================================================================
+    // متدهای Business (Business Logic Methods)
+    // ================================================================
+
+    /// <summary>
+    /// بارگذاری لیست دسته‌بندی‌ها از سرور از طریق <see cref="IInventoryService"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریوی موفق:</b></para>
+    /// <list type="bullet">
+    /// <item>درخواست به سرور ارسال می‌شود.</item>
+    /// <item>لیست دسته‌بندی‌ها دریافت شده و در <see cref="_categories"/> ذخیره می‌شود.</item>
+    /// <item>لیست به‌طور خودکار به‌روزرسانی می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>سناریوی خطا:</b>
+    /// <list type="bullet">
+    /// <item>درخواست با خطا مواجه می‌شود (مثلاً قطعی شبکه، خطای ۵۰۰ و ...).</item>
+    /// <item>پیام خطا در <see cref="Snackbar"/> نمایش داده می‌شود.</item>
+    /// <item>لیست دسته‌بندی‌ها خالی باقی می‌ماند یا وضعیت قبلی حفظ می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>Edge Cases:</b>
+    /// <list type="bullet">
+    /// <item><b>بدون دسته‌بندی:</b> سرور لیست خالی ([]) برمی‌گرداند.
+    /// Dropdown والد خالی خواهد بود و کاربر فقط می‌تواند دسته ریشه ایجاد کند.</item>
+    /// <item><b>لغو عملیات (Cancellation):</b> در صورت بسته‌شدن صفحه، درخواست لغو می‌شود
+    /// (پشتیبانی از <see cref="CancellationToken"/> در سرویس).</item>
+    /// </list>
+    /// </remarks>
+    private async Task LoadCategoriesAsync()
+    {
+        var result = await InventoryService.GetCategoriesAsync();
+
+        if (result.IsSuccess)
+        {
+            _categories = result.Value;
+        }
+        else
+        {
+            // نمایش پیام خطا در Snackbar (MudBlazor)
+            Snackbar.Add(result.ErrorMessage ?? "خطا در بارگذاری دسته‌بندی‌ها.", Severity.Error);
+        }
+    }
+
+    /// <summary>
+    /// ایجاد یک دسته‌بندی جدید با اطلاعات واردشده توسط کاربر.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریوی موفق:</b></para>
+    /// <list type="number">
+    /// <item>اعتبارسنجی سمت کلاینت (نام خالی نباشد) عبور می‌کند.</item>
+    /// <item>درخواست <see cref="CreateProductCategoryRequest"/> به سرور ارسال می‌شود.</item>
+    /// <item>سرور دسته‌بندی را ایجاد کرده و پاسخ موفقیت‌آمیز برمی‌گرداند.</item>
+    /// <item>پیام موفقیت در <see cref="Snackbar"/> نمایش داده می‌شود.</item>
+    /// <item>فیلد نام پاک شده و لیست دسته‌بندی‌ها مجدداً بارگذاری می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>سناریوی خطا:</b>
+    /// <list type="bullet">
+    /// <item><b>نام خالی:</b> توسط اعتبارسنجی سمت کلاینت رد می‌شود.
+    /// پیام: «نام دسته‌بندی نمی‌تواند خالی باشد.»</item>
+    /// <item><b>نام تکراری در همان سطح:</b> خطا از سرور دریافت می‌شود.
+    /// پیام: «دسته‌بندی با این نام در همین سطح قبلاً ثبت شده است.»</item>
+    /// <item><b>ParentCategoryId نامعتبر:</b> شناسهٔ والد به رکوردی اشاره می‌کند که وجود ندارد.
+    /// خطا از سرور دریافت می‌شود (در صورت وجود FK در دیتابیس).</item>
+    /// <item><b>خطای شبکه:</b> ارتباط با سرور برقرار نیست.
+    /// پیام: «خطای نامشخص در ارتباط با سرور.»</item>
+    /// </list>
+    /// <para/>
+    /// <b>Edge Cases:</b>
+    /// <list type="bullet">
+    /// <item><b>ارسال مجدد (Double Submit):</b> دکمه‌ی «افزودن دسته‌بندی» در حین ارسال
+    /// غیرفعال می‌شود (<c>Disabled="_isCreating"</c>) تا از ارسال مجدد جلوگیری شود.</item>
+    /// <item><b>نام با فاصله (Whitespace):</b> با <c>string.IsNullOrWhiteSpace</c> شناسایی و رد می‌شود.</item>
+    /// <item><b>ساختار درختی عمیق:</b> کاربر می‌تواند زیرمجموعه‌های چندسطحی ایجاد کند
+    /// (تا زمانی که دیتابیس و منطق Business اجازه دهند).</item>
+    /// <item><b>Tenant Isolation:</b> دسته‌بندی در سطح شرکت جاری ثبت می‌شود
+    /// (از طریق <see cref="ITenantProvider"/> در Backend).</item>
+    /// </list>
+    /// <para/>
+    /// <b>قوانین Business (بررسی‌شده در Backend - <see cref="CreateProductCategoryHandler"/>):</b>
+    /// <list type="bullet">
+    /// <item>نام (Name) در سطح (ParentCategoryId, TenantId) باید یکتا باشد.</item>
+    /// <item>نام (Name) نمی‌تواند خالی باشد (در Domain بررسی می‌شود).</item>
+    /// <item>ParentCategoryId اختیاری است (برای دسته‌بندی‌های سطح اول <c>null</c> ارسال شود).</item>
+    /// <item>در صورت وجود FK، ParentCategoryId باید به یک رکورد موجود اشاره کند.</item>
+    /// </list>
+    /// </remarks>
+    private async Task HandleCreateAsync()
+    {
+        // ================================================================
+        // مرحله ۱: اعتبارسنجی سمت کلاینت (نام خالی نباشد)
+        // ================================================================
+        if (string.IsNullOrWhiteSpace(_newCategoryName))
+        {
+            Snackbar.Add("نام دسته‌بندی نمی‌تواند خالی باشد.", Severity.Warning);
+            return;
+        }
+
+        // ================================================================
+        // مرحله ۲: ارسال درخواست به سرور
+        // ================================================================
+        _isCreating = true;
+
+        try
+        {
+            var request = new CreateProductCategoryRequest(
+                Name: _newCategoryName,
+                ParentCategoryId: _selectedParentId);
+
+            var result = await InventoryService.CreateCategoryAsync(request);
+
+            if (result.IsSuccess)
+            {
+                // نمایش پیام موفقیت
+                Snackbar.Add("دسته‌بندی با موفقیت ایجاد شد.", Severity.Success);
+
+                // پاک کردن فیلد نام برای ورود مجدد
+                _newCategoryName = "";
+
+                // بارگذاری مجدد لیست برای نمایش دسته‌بندی جدید
+                await LoadCategoriesAsync();
+            }
+            else
+            {
+                // نمایش پیام خطای دریافتی از سرور
+                Snackbar.Add(result.ErrorMessage ?? "خطا در ایجاد دسته‌بندی.", Severity.Error);
+            }
+        }
+        finally
+        {
+            // آزاد کردن وضعیت ایجاد (چه موفق و چه ناموفق)
+            _isCreating = false;
+        }
+    }
+}

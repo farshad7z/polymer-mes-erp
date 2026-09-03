@@ -1,0 +1,24 @@
+﻿@* چرا این فایل جدا از _Imports.razor سراسری است: طبق ساختار Feature-based
+   که در این گفتگو پیاده کردیم، فقط صفحات زیرمجموعه‌ی Features/Core (یعنی
+   Roles، Users، Licensing) به این using های خاص نیاز دارند — پخش‌کردن
+   این‌ها تو _Imports.razor سراسری، همه‌ی صفحات آینده‌ی ماژول‌های دیگر
+   (Sales، Inventory) را هم مجبور می‌کرد این using های بی‌ربط را ببینند. *@
+@using MudBlazor
+@using Erp.Shared.Contracts.Roles
+@using Erp.Shared.Contracts.Users
+@using Erp.Shared.Contracts.Licensing
+@using Erp.Web.Features.Core.Roles
+@using Erp.Web.Features.Core.Users
+@using Erp.Web.Features.Core.Users.Components
+@using Erp.Web.Features.Core.Licensing
+@using MudBlazor.Interfaces
+@using static Microsoft.AspNetCore.Components.Web.RenderMode
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.AspNetCore.Components.Forms
+@using Erp.Web.Components.Layout
+@using Microsoft.AspNetCore.Authorization
+@using Erp.Shared.Contracts.Inventory
+@using Erp.Web.Features.Inventory
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Components.Authorization
+@using Erp.Shared.Constants

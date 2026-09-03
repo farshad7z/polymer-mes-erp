@@ -1,0 +1,23 @@
+﻿@* ⚠️ Convention ثابت پروژه (طبق Architecture-Deviations-Log.md، مورد ۱۰):
+   هر صفحه‌ی Blazor جدید در این پروژه باید صریح @rendermode InteractiveServer
+   داشته باشد، نه InteractiveAuto — چون IAuthTokenStore (که ErpApiClient
+   در هر درخواست به آن وابسته است) از ProtectedBrowserStorage استفاده
+   می‌کند که فقط در Blazor Server کار می‌کند، نه در اجرای WASM. اگر
+   روزی IAuthTokenStore دومودی شد (طبق مسیر آینده‌ی همان لاگ)، این
+   Convention باید بازبینی شود. *@
+   
+ @using System.ComponentModel.DataAnnotations
+@using System.Net.Http
+@using System.Net.Http.Json
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
+@using MudBlazor
+@using Erp.Web
+@using Erp.Web.Common
+@using Erp.Web.Services
+@using Erp.Web.Components.Layout
+@using Erp.Shared.Constants

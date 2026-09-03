@@ -1,0 +1,223 @@
+﻿@using static Microsoft.AspNetCore.Components.Web.RenderMode  // ← کلید حل مشکل
+@using Microsoft.AspNetCore.Components.Web
+@page "/login"
+@rendermode InteractiveServer
+@using Erp.Web.Services
+@inject ErpApiClient ApiClient
+@inject IAuthTokenStore TokenStore
+@inject CustomAuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>ورود به سیستم</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+    <MudPaper Elevation="3" Class="pa-8">
+
+        @if (_loadState == LoadState.Loading)
+        {
+            <MudProgressCircular Indeterminate="true" />
+        }
+        else if (_loadState == LoadState.NoCompaniesExist)
+        {
+            @* پاسخ مستقیم به سوال آخرت: اگر هیچ شرکتی در کل پلتفرم وجود
+               نداشته باشد، معنایش این است که این اولین اجرای سیستم است —
+               منطقی‌ترین اقدام، هدایت مستقیم به ثبت‌نام است، نه نمایش یک
+               صفحه‌ی خالی و گیج‌کننده. سیستم «Super Admin» سراسری پلتفرم
+               (برای مدیریت بین‌شرکتی) طبق طراحی فعلی پروژه هنوز به‌عنوان
+               یک ماژول جدا مشخص نشده — این یک تصمیم آگاهانه است: طبق اصل
+               YAGNI، تا وقتی نیاز واقعی و مشخصی به آن نداریم (مثلاً وقتی
+               بخواهیم پلن‌ها را به‌صورت متمرکز مدیریت کنیم)، بهتر است این
+               پیچیدگی را اضافه نکنیم؛ ساختار فعلی (هر Tenant کاملاً مستقل
+               و Admin خودش را دارد) برای مرحله فعلی پروژه کافی است. *@
+            <MudText Typo="Typo.h5" Class="mb-3">به سیستم خوش آمدید</MudText>
+            <MudText Class="mb-4" Color="Color.Secondary">
+                هنوز هیچ شرکتی در این سیستم ثبت نشده است. برای شروع، اولین شرکت را ثبت کنید.
+            </MudText>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Href="/register">
+                ثبت‌نام اولین شرکت
+            </MudButton>
+        }
+        else
+        {
+            <MudText Typo="Typo.h4" Class="mb-4">ورود به سیستم</MudText>
+
+            @if (_loadState == LoadState.MultipleCompanies && _selectedTenant is null)
+            {
+                @* چرا این حالت (>۱ شرکت) یک مرحله‌ی جدا و مستقل از فرم
+                   Username/Password است (طبق سناریوی دقیق درخواستی): تا
+                   کاربر اول ببیند دقیقاً دارد وارد کدام شرکت می‌شود، قبل
+                   از اینکه credentials حساس (رمز عبور) را تایپ کند. *@
+                <MudText Class="mb-3">لطفاً شرکت خود را انتخاب کنید:</MudText>
+                
+                <MudList T="TenantOptionDto" SelectedValue="_selectedTenant" SelectedValueChanged="OnCompanySelected">
+                 
+                    @foreach (var tenant in _availableTenants!)
+                    {
+                        <MudListItem Value="tenant" Icon="@Icons.Material.Filled.Business">
+                            @tenant.CompanyName
+                        </MudListItem>
+                    }
+                </MudList>
+            }
+            else
+            {
+                @* این بخش هم برای حالت «فقط ۱ شرکت» (انتخاب خودکار) هم برای
+                   حالت «بعد از انتخاب دستی از لیست بالا» نمایش داده می‌شود. *@
+
+                @if (_selectedTenant is not null)
+                {
+                    <MudAlert Severity="Severity.Info" Class="mb-3" Icon="@Icons.Material.Filled.Business">
+                        در حال ورود به: <b>@_selectedTenant.CompanyName</b>
+                        @if (_loadState == LoadState.MultipleCompanies)
+                        {
+                            <MudButton Size="Size.Small" Class="mr-2" OnClick="ChangeCompany">تغییر</MudButton>
+                        }
+                    </MudAlert>
+                }
+
+                <EditForm Model="_model" OnValidSubmit="HandleLoginAsync">
+                    <DataAnnotationsValidator />
+
+                    <MudTextField @bind-Value="_model.Username" Label="نام کاربری" Class="mb-3" />
+                    <MudTextField @bind-Value="_model.Password" Label="رمز عبور" InputType="InputType.Password" Class="mb-3" />
+
+                    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+                    {
+                        <MudAlert Severity="Severity.Error" Class="mb-3">@_errorMessage</MudAlert>
+                    }
+
+                    <MudButton
+                        ButtonType="ButtonType.Submit"
+                        Variant="Variant.Filled"
+                        Color="Color.Primary"
+                        FullWidth="true"
+                        Disabled="_isSubmitting">
+                        @(_isSubmitting ? "در حال ورود..." : "ورود")
+                    </MudButton>
+                </EditForm>
+
+                <MudText Class="mt-4" Align="Align.Center">
+                    شرکت جدید هستید؟ <MudLink Href="/register">ثبت‌نام کنید</MudLink>
+                </MudText>
+            }
+        }
+    </MudPaper>
+</MudContainer>
+
+@code {
+    private enum LoadState { Loading, NoCompaniesExist, SingleCompanyAutoSelected, MultipleCompanies }
+
+    private LoadState _loadState = LoadState.Loading;
+    private List<TenantOptionDto>? _availableTenants;
+    private TenantOptionDto? _selectedTenant;
+
+    private readonly LoginFormModel _model = new();
+    private string? _errorMessage;
+    private bool _isSubmitting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCompaniesAsync();
+    }
+
+    /// <summary>
+    /// پیاده‌سازی دقیق منطق «انتخاب هوشمند» طبق سناریوی درخواستی: صفر شرکت
+    /// → هدایت به ثبت‌نام؛ یک شرکت → انتخاب خودکار و پرش مستقیم به فرم؛
+    /// چند شرکت → نمایش لیست انتخاب.
+    /// </summary>
+    private async Task LoadCompaniesAsync()
+    {
+        var response = await ApiClient.GetAsync("/api/v1/tenants/for-login");
+
+        if (!response.IsSuccessStatusCode)
+        {
+            _errorMessage = "خطا در بارگذاری لیست شرکت‌ها.";
+            return;
+        }
+
+        _availableTenants = await response.Content.ReadFromJsonAsync<List<TenantOptionDto>>();
+
+        _loadState = _availableTenants switch
+        {
+            null or { Count: 0 } => LoadState.NoCompaniesExist,
+            { Count: 1 } => LoadState.SingleCompanyAutoSelected,
+            _ => LoadState.MultipleCompanies
+        };
+
+        // چرا انتخاب خودکار اینجا (نه در Markup) انجام می‌شود: تا منطق
+        // «کدام حالت باید فرم را نشان دهد» یک‌جا و صریح در کد C# باشد، نه
+        // پخش‌شده بین شرط‌های تو در توی Razor Markup.
+        if (_loadState == LoadState.SingleCompanyAutoSelected)
+        {
+            _selectedTenant = _availableTenants!.Single();
+        }
+    }
+
+    private void OnCompanySelected(TenantOptionDto tenant)
+    {
+        _selectedTenant = tenant;
+    }
+
+    private void ChangeCompany()
+    {
+        _selectedTenant = null;
+    }
+
+    private sealed class LoginFormModel
+    {
+        [Required(ErrorMessage = "نام کاربری الزامی است.")]
+        public string Username { get; set; } = "";
+
+        [Required(ErrorMessage = "رمز عبور الزامی است.")]
+        public string Password { get; set; } = "";
+    }
+
+    private async Task HandleLoginAsync()
+    {
+        if (_selectedTenant is null)
+        {
+            _errorMessage = "لطفاً ابتدا شرکت خود را انتخاب کنید.";
+            return;
+        }
+
+        _isSubmitting = true;
+        _errorMessage = null;
+
+        try
+        {
+            var response = await ApiClient.PostAsync("/api/v1/auth/login", new
+            {
+                TenantId = _selectedTenant.Id,
+                _model.Username,
+                _model.Password
+            });
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorBody = await response.Content.ReadFromJsonAsync<ErrorResponse>();
+                _errorMessage = errorBody?.Error ?? "ورود ناموفق بود.";
+                return;
+            }
+
+            var result = await response.Content.ReadFromJsonAsync<LoginApiResponse>();
+            if (result is null)
+            {
+                _errorMessage = "پاسخ سرور نامعتبر بود.";
+                return;
+            }
+
+            await TokenStore.SaveTokensAsync(result.AccessToken, result.RefreshToken);
+            AuthStateProvider.NotifyUserChanged();
+
+            Navigation.NavigateTo("/", forceLoad: false);
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private sealed record TenantOptionDto(Guid Id, string CompanyName);
+    private sealed record LoginApiResponse(string AccessToken, string RefreshToken);
+    private sealed record ErrorResponse(string Error);
+}

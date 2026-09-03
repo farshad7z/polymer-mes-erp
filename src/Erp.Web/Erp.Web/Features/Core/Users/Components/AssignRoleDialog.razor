@@ -1,0 +1,66 @@
+﻿@inject IUserService UserService
+
+<MudDialog>
+    <DialogContent>
+        <MudText Class="mb-3">افزودن نقش جدید به کاربر: <b>@UserDisplayName</b></MudText>
+
+        @* چرا نقش‌های از‌قبل‌تخصیص‌داده‌شده از این لیست حذف می‌شوند: این
+           Dialog مخصوص «افزودن یک نقش جدید» است، نه Sync کامل (طبق تفکیک
+           مسئولیت با UpdateRolePermissionsCommand در سند ۲/۱۴). *@
+        <MudSelect T="Guid" Label="نقش" @bind-Value="_selectedRoleId">
+            @foreach (var role in AvailableRoles.Where(r => !AlreadyAssignedRoleNames.Contains(r.Name)))
+            {
+                <MudSelectItem T="Guid" Value="role.Id">@role.Name</MudSelectItem>
+            }
+        </MudSelect>
+
+        @if (!string.IsNullOrWhiteSpace(_errorMessage))
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@_errorMessage</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">انصراف</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="HandleSubmitAsync" Disabled="_isSubmitting">
+            @(_isSubmitting ? "در حال افزودن..." : "افزودن")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Guid UserId { get; set; }
+    [Parameter] public string UserDisplayName { get; set; } = "";
+    [Parameter] public List<RoleOptionResponse> AvailableRoles { get; set; } = [];
+    [Parameter] public List<string> AlreadyAssignedRoleNames { get; set; } = [];
+
+    private Guid _selectedRoleId;
+    private string? _errorMessage;
+    private bool _isSubmitting;
+
+    private async Task HandleSubmitAsync()
+    {
+        if (_selectedRoleId == Guid.Empty)
+        {
+            _errorMessage = "لطفاً یک نقش انتخاب کنید.";
+            return;
+        }
+
+        _isSubmitting = true;
+        _errorMessage = null;
+
+        try
+        {
+            var result = await UserService.AssignRoleAsync(UserId, _selectedRoleId);
+
+            if (result.IsSuccess) MudDialog.Close(DialogResult.Ok(true));
+            else _errorMessage = result.ErrorMessage;
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

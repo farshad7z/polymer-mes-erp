@@ -1,0 +1,201 @@
+﻿@page "/license"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using Erp.Shared.Contracts.Licensing
+@using Microsoft.JSInterop
+@inject ILicensingService LicensingService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JsRuntime
+
+<PageTitle>مدیریت لایسنس</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="mt-4">
+    <MudText Typo="Typo.h4" Class="mb-4">مدیریت لایسنس</MudText>
+
+    @if (_installationInfo is null)
+    {
+        <MudProgressCircular Indeterminate="true" />
+    }
+    else
+    {
+        <MudPaper Class="pa-4 mb-4" Elevation="2">
+            <MudText Typo="Typo.h6" Class="mb-2">اطلاعات نصب</MudText>
+
+            @* چرا این بخش مهم‌ترین قسمت این صفحه است (سناریوی اصلی مشتری
+               واقعی، طبق سند ۱۴ و گفتگوی جریان کامل لایسنسینگ): این دقیقاً
+               همان شناسه‌ای است که Admin باید کپی کرده و برای دریافت
+               لایسنس جدید به فروشنده/پشتیبانی ارسال کند — بدون نیاز به
+               هیچ اتصال اینترنتی، چون کل جریان کاملاً آفلاین طراحی شده است. *@
+            <MudTextField Value="@_installationInfo.InstallationId.ToString()"
+                          Label="شناسه نصب (Installation ID)"
+                          ReadOnly="true"
+                          Adornment="Adornment.End"
+                          AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+                          OnAdornmentClick="CopyInstallationIdAsync" />
+
+            <MudText Typo="Typo.body2" Class="mt-2" Color="Color.Secondary">
+                این شناسه را برای دریافت یا تمدید لایسنس، از طریق ایمیل یا تماس تلفنی
+                برای پشتیبانی ارسال کنید.
+            </MudText>
+
+            <MudDivider Class="my-3" />
+
+            <MudText>
+                پلن فعلی:
+                <MudChip T="string" Color="Color.Primary">@_installationInfo.CurrentPlan</MudChip>
+            </MudText>
+
+            @if (_installationInfo.LatestLicenseExpiresAt.HasValue)
+            {
+                <MudText Class="mt-1">
+                    تاریخ انقضا: @_installationInfo.LatestLicenseExpiresAt.Value.ToString("yyyy/MM/dd")
+                </MudText>
+            }
+        </MudPaper>
+
+        <MudPaper Class="pa-4 mb-4" Elevation="2">
+            <MudText Typo="Typo.h6" Class="mb-2">بارگذاری فایل لایسنس جدید</MudText>
+
+            <MudTextField @bind-Value="_licenseTokenInput"
+                          Label="متن فایل لایسنس را اینجا Paste کنید"
+                          Lines="4"
+                          Variant="Variant.Outlined" />
+
+            @if (!string.IsNullOrWhiteSpace(_applyErrorMessage))
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-2">@_applyErrorMessage</MudAlert>
+            }
+
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3"
+                       OnClick="HandleApplyLicenseAsync" Disabled="_isApplying">
+                @(_isApplying ? "در حال بررسی..." : "اعمال لایسنس")
+            </MudButton>
+        </MudPaper>
+
+        <MudPaper Class="pa-4" Elevation="2">
+            <MudText Typo="Typo.h6" Class="mb-2">تاریخچه لایسنس‌ها</MudText>
+
+            @if (_history is null)
+            {
+                <MudProgressCircular Indeterminate="true" />
+            }
+            else if (_history.Count == 0)
+            {
+                <MudText Color="Color.Secondary">هنوز هیچ لایسنسی برای این نصب اعمال نشده است.</MudText>
+            }
+            else
+            {
+                <MudTable Items="_history" Dense="true">
+                    <HeaderContent>
+                        <MudTh>تاریخ</MudTh>
+                        <MudTh>وضعیت</MudTh>
+                        <MudTh>پلن</MudTh>
+                        <MudTh>توضیح</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd>@context.AppliedAt.ToString("yyyy/MM/dd HH:mm")</MudTd>
+                        <MudTd>
+                            @* چرا رنگ‌بندی متفاوت برای هر وضعیت: تشخیص سریع بصری
+                               بین تلاش‌های موفق (سبز، Status="Applied") و
+                               ناموفق (قرمز، Status="Rejected") — طبق
+                               LicenseGrantStatus سند ۱۴. *@
+                            <MudChip T="string" Color="@(context.Status == "Applied" ? Color.Success : Color.Error)" Size="Size.Small">
+                                @context.Status
+                            </MudChip>
+                        </MudTd>
+                        <MudTd>@(context.PlanName ?? "-")</MudTd>
+                        <MudTd>@(context.RejectionReason ?? "-")</MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudPaper>
+    }
+</MudContainer>
+
+@code {
+    private InstallationInfoResponse? _installationInfo;
+    private List<LicenseHistoryItemResponse>? _history;
+    private string _licenseTokenInput = "";
+    private string? _applyErrorMessage;
+    private bool _isApplying;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadInstallationInfoAsync();
+        await LoadHistoryAsync();
+    }
+
+    private async Task LoadInstallationInfoAsync()
+    {
+        var result = await LicensingService.GetInstallationInfoAsync();
+        if (result.IsSuccess)
+        {
+            _installationInfo = result.Value;
+        }
+        else
+        {
+            Snackbar.Add(result.ErrorMessage ?? "خطا در بارگذاری اطلاعات نصب.", Severity.Error);
+        }
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        var result = await LicensingService.GetLicenseHistoryAsync();
+        if (result.IsSuccess)
+        {
+            _history = result.Value;
+        }
+    }
+
+    private async Task CopyInstallationIdAsync()
+    {
+        // چرا از JS Interop مستقیم برای Clipboard استفاده می‌شود: هیچ API
+        // بومی C# برای دسترسی به Clipboard مرورگر کاربر وجود ندارد — این
+        // یکی از معدود مواردی است که Blazor واقعاً نیاز به فراخوانی مستقیم
+        // جاوااسکریپت دارد؛ این استثنا در تضاد با اصل «URL خام از UI پنهان
+        // شود» نیست، چون Clipboard اصلاً یک ارتباط HTTP با Erp.Api نیست.
+        if (_installationInfo is not null)
+        {
+            await JsRuntime.InvokeVoidAsync("navigator.clipboard.writeText", _installationInfo.InstallationId.ToString());
+            Snackbar.Add("شناسه نصب کپی شد.", Severity.Success);
+        }
+    }
+
+    private async Task HandleApplyLicenseAsync()
+    {
+        _applyErrorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(_licenseTokenInput))
+        {
+            _applyErrorMessage = "لطفاً متن فایل لایسنس را وارد کنید.";
+            return;
+        }
+
+        _isApplying = true;
+        try
+        {
+            var result = await LicensingService.ApplyLicenseAsync(_licenseTokenInput.Trim());
+
+            if (result.IsSuccess)
+            {
+                // چرا پیام موفقیت شامل نام پلن جدید است (طبق سناریوی کامل
+                // سند ۱۴، بخش ۵ — اعمال نهایی): تایید بصری فوری به Admin که
+                // دقیقاً چه پلنی الان فعال شده، بدون نیاز به رفتن به بخش
+                // «اطلاعات نصب» برای چک کردن دستی.
+                Snackbar.Add($"لایسنس با موفقیت اعمال شد. پلن جدید: {result.Value!.PlanName}", Severity.Success);
+                _licenseTokenInput = "";
+
+                await LoadInstallationInfoAsync();
+                await LoadHistoryAsync();
+            }
+            else
+            {
+                _applyErrorMessage = result.ErrorMessage;
+            }
+        }
+        finally
+        {
+            _isApplying = false;
+        }
+    }
+}

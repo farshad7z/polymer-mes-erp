@@ -1,0 +1,12 @@
+<Solution>
+  <Project Path="src/Erp.Api/Erp.Api.csproj" Id="20a499a0-c2c3-4429-b688-dff0a01e3ffd" />
+  <Project Path="src/Erp.Application/Erp.Application.csproj" />
+  <Project Path="src/Erp.Domain/Erp.Domain.csproj" />
+  <Project Path="src/Erp.Infrastructure/Erp.Infrastructure.csproj" />
+  <Project Path="src/Erp.Shared/Erp.Shared.csproj" />
+  <Project Path="src/Erp.Web/Erp.Web.Client/Erp.Web.Client.csproj" Id="6ad516ec-9f72-4df7-8446-43920118099a" />
+  <Project Path="src/Erp.Web/Erp.Web/Erp.Web.csproj" Id="cf118c99-07ad-4e17-afb0-5e9e4da696ad" />
+  <Project Path="tests/Erp.Application.Test/Erp.Application.Test.csproj" Id="d5b62a71-3b5a-4c04-801c-37bd43105f26" />
+  <Project Path="tests/Erp.Domain.Tests/Erp.Domain.Tests.csproj" Id="f9e1d5e8-54e4-45d7-8fc3-1420bbdb1f0c" />
+  <Project Path="tests/Erp.IntegrationTests/Erp.IntegrationTests.csproj" Id="1cedc8ef-6e47-41d9-883c-9f393f80683e" />
+</Solution>

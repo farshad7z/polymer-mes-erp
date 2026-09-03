@@ -1,0 +1,217 @@
+﻿@page "/inventory/stock"
+@rendermode InteractiveServer
+
+@* ============================================================
+    مجوز موردنیاز: مشاهده عملیات موجودی (Stock_View)
+    ============================================================
+    این صفحه فقط برای کاربرانی قابل‌دسترس است که مجوز
+    "Inventory.Stock.View" را داشته باشند.
+    در غیر این صورت، کاربر با خطای 403 (Forbidden) مواجه می‌شود.
+    ============================================================ *@
+@attribute [Authorize(Policy = Permissions.Inventory.Stock_View)]
+
+@* ============================================================
+    تزریق وابستگی‌ها (Dependency Injection)
+    ============================================================ *@
+@inject IInventoryService InventoryService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>مدیریت موجودی</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="mt-4">
+    <!-- ============================================================
+         عنوان صفحه
+         ============================================================ -->
+    <MudText Typo="Typo.h4" Class="mb-4">مدیریت موجودی</MudText>
+
+    <MudGrid>
+        <!-- ============================================================
+             کارت تنظیم دستی موجودی (Adjust Stock)
+             ============================================================
+             ⚠️ چرا AuthorizeView دور کل MudItem (نه فقط دکمه):
+             طبق نکته‌ی دقیق این گفتگو — اگر فقط دکمه غیرفعال می‌شد ولی
+             عنوان/توضیح کارت همچنان نمایش داده می‌شد، کاربر بدون Permission
+             می‌دید «این قابلیت وجود داره ولی نمی‌تونم ازش استفاده کنم»
+             که هم گیج‌کننده‌ست هم بی‌فایده.
+
+مخفی‌کردن کامل کارت، تجربه‌ی تمیزتریه: کاربر فقط چیزی که
+             واقعاً می‌تونه انجام بده رو می‌بینه.
+             ============================================================ -->
+        <MudItem xs="12" md="6">
+            <AuthorizeView Policy="@Permissions.Inventory.Stock_Adjust">
+                <Authorized>
+                    <MudPaper Class="pa-6" Elevation="2">
+                        <MudText Typo="Typo.h6" Class="mb-3">تنظیم دستی موجودی</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+                            افزایش یا کاهش دستی موجودی یک کالا در یک انبار مشخص (بدون سفارش مبدأ).
+                        </MudText>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                                   StartIcon="@Icons.Material.Filled.Tune" OnClick="OpenAdjustStockDialogAsync">
+                            تنظیم موجودی
+                        </MudButton>
+                    </MudPaper>
+                </Authorized>
+            </AuthorizeView>
+        </MudItem>
+
+        <!-- ============================================================
+             کارت انتقال بین انبارها (Transfer Stock)
+             ============================================================ -->
+        <MudItem xs="12" md="6">
+            <AuthorizeView Policy="@Permissions.Inventory.Stock_Transfer">
+                <Authorized>
+                    <MudPaper Class="pa-6" Elevation="2">
+                        <MudText Typo="Typo.h6" Class="mb-3">انتقال بین انبارها</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+                            جابه‌جایی موجودی یک کالا از یک انبار به انبار دیگر.
+                        </MudText>
+                        <MudButton Variant="Variant.Filled" Color="Color.Secondary" FullWidth="true"
+                                   StartIcon="@Icons.Material.Filled.SwapHoriz" OnClick="OpenTransferStockDialogAsync">
+                            انتقال موجودی
+                        </MudButton>
+                    </MudPaper>
+                </Authorized>
+            </AuthorizeView>
+        </MudItem>
+    </MudGrid>
+
+    <!-- ============================================================
+         نمایش آخرین موجودی بررسی‌شده
+         ============================================================
+         این بخش پس از هر عملیات موفق (Adjust یا Transfer) به‌روزرسانی
+         می‌شود تا کاربر بلافاصله نتیجه را ببیند.
+         ============================================================ -->
+    @if (_lastCheckedProduct is not null)
+    {
+        <MudPaper Class="pa-4 mt-4" Elevation="1">
+            <MudText Typo="Typo.subtitle1">
+                آخرین موجودی بررسی‌شده: <b>@_lastCheckedProduct</b> در <b>@_lastCheckedWarehouse</b> = <b>@_lastCheckedQuantity</b>
+            </MudText>
+        </MudPaper>
+    }
+</MudContainer>
+
+@code {
+    // ================================================================
+    // متغیرهای سطح صفحه (Page Variables)
+    // ================================================================
+
+    /// <summary>
+    /// نام آخرین کالای بررسی‌شده (برای نمایش در بخش «آخرین موجودی»).
+    /// </summary>
+    private string? _lastCheckedProduct;
+
+    /// <summary>
+    /// نام آخرین انبار بررسی‌شده (برای نمایش در بخش «آخرین موجودی»).
+    /// </summary>
+    private string? _lastCheckedWarehouse;
+
+    /// <summary>
+    /// مقدار آخرین موجودی بررسی‌شده (برای نمایش در بخش «آخرین موجودی»).
+    /// </summary>
+    private decimal _lastCheckedQuantity;
+
+    // ================================================================
+    // متدهای Business (Business Logic Methods)
+    // ================================================================
+
+    /// <summary>
+    /// باز کردن Dialog برای تنظیم دستی موجودی (Adjust Stock).
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریوی موفق (طبق سند ۳، بخش ۷.۲):</b></para>
+    /// <list type="number">
+    /// <item>کاربر روی دکمهٔ «تنظیم موجودی» کلیک می‌کند.</item>
+    /// <item>Dialog باز شده و کاربر کالا، انبار، مقدار و جهت (افزایش/کاهش) را انتخاب می‌کند.</item>
+    /// <item>پس از تأیید، Dialog بسته شده و داده‌ها به‌صورت Tuple برمی‌گردند.</item>
+    /// <item>بخش «آخرین موجودی بررسی‌شده» با اطلاعات جدید به‌روزرسانی می‌شود.</item>
+    /// <item>پیام موفقیت در Snackbar نمایش داده می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>سناریوی خطا:</b>
+    /// <list type="bullet">
+    /// <item>کاربر روی «انصراف» کلیک می‌کند → نتیجه Canceled = true → هیچ تغییری اعمال نمی‌شود.</item>
+    /// <item>خطا در سمت سرور (موجودی ناکافی، دسترسی نامعتبر و ...) → پیام خطا در Dialog نمایش داده می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>نکتهٔ فنی:</b>
+    /// Dialog نتیجه را به‌صورت <c>(string product, string warehouse, decimal qty)</c>
+    /// برمی‌گرداند. با استفاده از Pattern Matching روی <c>result.Data</c> که از نوع <c>object</c>
+    /// است، داده‌ها استخراج و در متغیرهای سطح صفحه ذخیره می‌شوند.
+    /// </remarks>
+    private async Task OpenAdjustStockDialogAsync()
+    {
+        var dialog = await DialogService.ShowAsync<Components.AdjustStockDialog>("تنظیم موجودی");
+        var result = await dialog.Result;
+
+        // ================================================================
+        // ✅ راه‌حل صحیح برای Deconstruction روی object
+        // ================================================================
+        // به‌جای Deconstruction مستقیم روی result.Data، از Pattern Matching
+        // با الگوی (string, string, decimal) استفاده می‌کنیم که روی object
+        // کار می‌کند و نیازی به متغیر میانی ندارد.
+        // ================================================================
+        if (result is { Canceled: false, Data: (string product, string warehouse, decimal qty) })
+        {
+            _lastCheckedProduct = product;
+            _lastCheckedWarehouse = warehouse;
+            _lastCheckedQuantity = qty;
+
+            Snackbar.Add("موجودی با موفقیت به‌روزرسانی شد.", Severity.Success);
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>
+    /// باز کردن Dialog برای انتقال موجودی بین انبارها (Transfer Stock).
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریوی موفق (طبق سند ۳، بخش ۷.۵):</b></para>
+    /// <list type="number">
+    /// <item>کاربر روی دکمهٔ «انتقال موجودی» کلیک می‌کند.</item>
+    /// <item>Dialog باز شده و کاربر کالا، انبار مبدأ، انبار مقصد و مقدار را انتخاب می‌کند.</item>
+    /// <item>پس از تأیید، Dialog بسته شده و داده‌ها به‌صورت Tuple برمی‌گردند.</item>
+    /// <item>بخش «آخرین موجودی بررسی‌شده» با اطلاعات جدید به‌روزرسانی می‌شود.</item>
+    /// <item>پیام موفقیت در Snackbar نمایش داده می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>سناریوی خطا:</b>
+    /// <list type="bullet">
+    /// <item>کاربر روی «انصراف» کلیک می‌کند → نتیجه Canceled = true → هیچ تغییری اعمال نمی‌شود.</item>
+    /// <item>خطا در سمت سرور (موجودی ناکافی در مبدأ، دسترسی نامعتبر و ...) → پیام خطا در Dialog نمایش داده می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// ⚠️ <b>رفع باگ کشف‌شده در این گفتگو:</b>
+    /// نسخه‌ی قبلی این بخش فقط یک Snackbar موفقیت نشان می‌داد، بدون به‌روزرسانی
+    /// بخش «آخرین موجودی بررسی‌شده» — که یعنی این بخش فقط بعد از Adjust به‌روز
+    /// می‌شد، نه بعد از Transfer. حالا هر دو مسیر رفتار یکسان دارند.
+    /// <para/>
+    /// <b>نکتهٔ فنی:</b>
+    /// Dialog نتیجه را به‌صورت <c>(string product, string sourceWarehouse, decimal remainingQty)</c>
+    /// برمی‌گرداند. داده‌ها با Pattern Matching روی <c>result.Data</c> استخراج
+    /// و در متغیرهای سطح صفحه ذخیره می‌شوند.
+    /// </remarks>
+    private async Task OpenTransferStockDialogAsync()
+    {
+        var dialog = await DialogService.ShowAsync<Components.TransferStockDialog>("انتقال موجودی");
+        var result = await dialog.Result;
+
+        // ================================================================
+        // ✅ راه‌حل صحیح برای Deconstruction روی object
+        // ================================================================
+        // به‌جای Deconstruction مستقیم روی result.Data، از Pattern Matching
+        // با الگوی (string, string, decimal) استفاده می‌کنیم که روی object
+        // کار می‌کند و نیازی به متغیر میانی ندارد.
+        // ================================================================
+        if (result is { Canceled: false, Data: (string product, string warehouse, decimal qty) })
+        {
+            _lastCheckedProduct = product;
+            _lastCheckedWarehouse = warehouse;
+            _lastCheckedQuantity = qty;
+
+            Snackbar.Add("انتقال موجودی با موفقیت انجام شد.", Severity.Success);
+            StateHasChanged();
+        }
+    }
+}

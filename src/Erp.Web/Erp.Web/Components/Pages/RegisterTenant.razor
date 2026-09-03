@@ -1,0 +1,146 @@
+﻿@using static Microsoft.AspNetCore.Components.Web.RenderMode  // ← کلید حل مشکل
+@using Microsoft.AspNetCore.Components.Web
+@page "/register"
+@rendermode InteractiveServer
+@using Erp.Web.Services
+@inject ErpApiClient ApiClient
+@inject IAuthTokenStore TokenStore
+@inject CustomAuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>ثبت‌نام شرکت جدید</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+    <MudPaper Elevation="3" Class="pa-8">
+        <MudText Typo="Typo.h4" Class="mb-4">ثبت‌نام شرکت جدید</MudText>
+
+        @* چرا از EditForm + DataAnnotations استفاده می‌کنیم (نه فقط input های ساده):
+           طبق استاندارد رسمی Blazor برای فرم‌ها — امکان نمایش خودکار پیام
+           خطای هر فیلد، بدون نیاز به منطق دستی نمایش خطا برای هر input. *@
+        <EditForm Model="_model" OnValidSubmit="HandleRegisterAsync">
+            <DataAnnotationsValidator />
+
+            <MudTextField @bind-Value="_model.CompanyName" Label="نام شرکت" Class="mb-3" />
+            <MudTextField @bind-Value="_model.Subdomain" Label="زیردامنه (فقط حروف انگلیسی کوچک)" Class="mb-3" />
+            <MudTextField @bind-Value="_model.DefaultCurrencyCode" Label="کد ارز (مثلاً IRR)" Class="mb-3" />
+
+            <MudDivider Class="my-4" />
+            <MudText Typo="Typo.subtitle1" Class="mb-2">اطلاعات مدیر سیستم</MudText>
+
+            <MudTextField @bind-Value="_model.AdminFirstName" Label="نام" Class="mb-3" />
+            <MudTextField @bind-Value="_model.AdminLastName" Label="نام خانوادگی" Class="mb-3" />
+            <MudTextField @bind-Value="_model.AdminUsername" Label="نام کاربری" Class="mb-3" />
+            <MudTextField @bind-Value="_model.AdminPassword" Label="رمز عبور" InputType="InputType.Password" Class="mb-3" />
+
+            @if (!string.IsNullOrWhiteSpace(_errorMessage))
+            {
+                @* چرا خطا اینجا با MudAlert نمایش داده می‌شود (نه فقط متن ساده):
+                   یکدستی بصری با بقیه‌ی کامپوننت‌های MudBlazor پروژه (طبق تصمیم UI Kit سند ۱). *@
+                <MudAlert Severity="Severity.Error" Class="mb-3">@_errorMessage</MudAlert>
+            }
+
+            <MudButton ButtonType="ButtonType.Submit"
+                       Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       FullWidth="true"
+                       Disabled="_isSubmitting">
+                @(_isSubmitting ? "در حال ثبت..." : "ثبت‌نام")
+            </MudButton>
+        </EditForm>
+    </MudPaper>
+</MudContainer>
+
+@code {
+    private readonly RegisterTenantFormModel _model = new();
+    private string? _errorMessage;
+    private bool _isSubmitting;
+
+    /// <summary>
+    /// مدل فرم — چرا این جدا از خود RegisterTenantCommand (که در Erp.Shared
+    /// یا Erp.Application تعریف شده) است: طبق قانون رفرنس سند ۱ (بخش ۳)،
+    /// Erp.Web فقط به Erp.Shared رفرنس دارد، نه Erp.Application (که
+    /// RegisterTenantCommand واقعی آن‌جاست)؛ این یک DTO محلی و ساده برای
+    /// خود فرم است که در HandleRegisterAsync به فرمت درخواست HTTP تبدیل می‌شود.
+    /// </summary>
+    private sealed class RegisterTenantFormModel
+    {
+        [Required(ErrorMessage = "نام شرکت الزامی است.")]
+        public string CompanyName { get; set; } = "";
+
+        [Required(ErrorMessage = "زیردامنه الزامی است.")]
+        public string Subdomain { get; set; } = "";
+
+        [Required, StringLength(3, MinimumLength = 3, ErrorMessage = "کد ارز باید ۳ حرفی باشد.")]
+        public string DefaultCurrencyCode { get; set; } = "IRR";
+
+        [Required(ErrorMessage = "نام مدیر الزامی است.")]
+        public string AdminFirstName { get; set; } = "";
+
+        [Required(ErrorMessage = "نام خانوادگی مدیر الزامی است.")]
+        public string AdminLastName { get; set; } = "";
+
+        [Required(ErrorMessage = "نام کاربری الزامی است.")]
+        public string AdminUsername { get; set; } = "";
+
+        [Required(ErrorMessage = "رمز عبور الزامی است.")]
+        [MinLength(8, ErrorMessage = "رمز عبور باید حداقل ۸ کاراکتر باشد.")]
+        public string AdminPassword { get; set; } = "";
+    }
+
+    private async Task HandleRegisterAsync()
+    {
+        _isSubmitting = true;
+        _errorMessage = null;
+
+        try
+        {
+            var response = await ApiClient.PostAsync("/api/v1/tenants/register", new
+            {
+                _model.CompanyName,
+                _model.Subdomain,
+                _model.DefaultCurrencyCode,
+                _model.AdminUsername,
+                _model.AdminPassword,
+                _model.AdminFirstName,
+                _model.AdminLastName
+            });
+
+            if (!response.IsSuccessStatusCode)
+            {
+                // چرا خطا از خود پاسخ سرور خوانده می‌شود (نه یک پیام ثابت
+                // «خطا رخ داد»): تا کاربر پیام واقعی و دقیق Handler سمت
+                // سرور را ببیند (مثلاً «این زیردامنه قبلاً استفاده شده است»)،
+                // طبق همان Result Pattern که در تمام Handler ها رعایت شده.
+                var errorBody = await response.Content.ReadFromJsonAsync<ErrorResponse>();
+                _errorMessage = errorBody?.Error ?? "ثبت‌نام با خطا مواجه شد.";
+                return;
+            }
+
+            var result = await response.Content.ReadFromJsonAsync<RegisterTenantApiResponse>();
+            if (result is null)
+            {
+                _errorMessage = "پاسخ سرور نامعتبر بود.";
+                return;
+            }
+
+            // چرا بلافاصله بعد از ثبت‌نام موفق، توکن‌ها ذخیره و کاربر وارد
+            // می‌شود (بدون نیاز به صفحه‌ی Login جدا): طبق طراحی
+            // RegisterTenantHandler که همین ابتدا توکن‌ها را صادر می‌کند —
+            // تجربه‌ی کاربری بهتر، یک مرحله‌ی اضافه (لاگین دستی بعد از
+            // ثبت‌نام) حذف می‌شود.
+            await TokenStore.SaveTokensAsync(result.AccessToken, result.RefreshToken);
+            AuthStateProvider.NotifyUserChanged();
+
+            Navigation.NavigateTo("/", forceLoad: false);
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private sealed record RegisterTenantApiResponse(
+        Guid TenantId, Guid AdminUserId, string AccessToken, string RefreshToken);
+
+    private sealed record ErrorResponse(string Error);
+}

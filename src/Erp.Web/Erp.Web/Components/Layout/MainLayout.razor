@@ -1,0 +1,155 @@
+﻿@inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Components.Authorization
+@using Erp.Web.Services
+
+<MudRTLProvider RightToLeft="true">
+    @* چرا IsDarkMode حالا به یه فیلد پویا bind شده (نه true ثابت مثل قبل):
+       طبق خواسته‌ی جدید این گفتگو، کاربر باید بتونه خودش انتخاب کنه — این
+       دقیقاً همون تغییری‌ه که تصمیم قبلی («Dark Mode ثابت به‌عنوان تصمیم
+       برند») رو با تصمیم جدید («انتخاب کاربر») جایگزین می‌کنه. *@
+    <MudThemeProvider Theme="_theme" IsDarkMode="_isDarkMode" />
+    <MudPopoverProvider />
+    <MudDialogProvider />
+    <MudSnackbarProvider />
+
+    <MudLayout>
+        <MudAppBar Elevation="1">
+            <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
+                           OnClick="@((e) => _drawerOpen = !_drawerOpen)" />
+            <MudText Typo="Typo.h6" Class="ml-3">سامانه مدیریت یکپارچه (Polymer-MES)</MudText>
+            <MudSpacer />
+
+            @* چرا این دکمه اینجاست (کنار نام کاربر، نه یه جای دیگه): طبق
+               الگوی رایج UX — سوییچ Theme همیشه در دسترس‌ترین نقطه (AppBar)
+               قرار می‌گیرد، چون کاربر ممکنه هر لحظه بخواد (مثلاً موقع تغییر
+               نور محیط کارگاه) عوضش کنه. *@
+            <MudTooltip Text="@(_isDarkMode ? "حالت روشن" : "حالت تاریک")">
+                <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
+                               Color="Color.Inherit" OnClick="ToggleThemeAsync" />
+            </MudTooltip>
+
+            <AuthorizeView>
+                <Authorized>
+                    <MudText Class="ml-4">@context.User.FindFirst("given_name")?.Value</MudText>
+                    <MudIconButton Icon="@Icons.Material.Filled.Logout" Color="Color.Inherit" OnClick="HandleLogoutAsync" />
+                </Authorized>
+            </AuthorizeView>
+        </MudAppBar>
+
+        <MudDrawer @bind-Open="_drawerOpen" Elevation="2" Variant="DrawerVariant.Mini" OpenMiniOnHover="true">
+            <NavMenu />
+        </MudDrawer>
+
+        <MudMainContent>
+            <MudContainer MaxWidth="MaxWidth.False" Class="pa-4">
+                @Body
+            </MudContainer>
+        </MudMainContent>
+    </MudLayout>
+</MudRTLProvider>
+
+@code {
+    private bool _drawerOpen = true;
+
+    // چرا پیش‌فرض false (روشن) نه true: طبق تصمیم این گفتگو («پس‌زمینه
+    // روشن، مناسب کار طولانی اپراتور») — این پیش‌فرضیه که تا وقتی کاربر
+    // ترجیح دیگه‌ای ثبت نکرده، اعمال می‌شه.
+    private bool _isDarkMode;
+
+    // چرا این Theme حالا هم Palette (روشن) هم PaletteDark (تاریک) رو با
+    // هم داره، به‌جای دو شیء MudTheme جدا: طبق قابلیت رسمی MudBlazor —
+    // با این روش، فقط با تغییر IsDarkMode (بولی ساده)، خودِ MudThemeProvider
+    // بین این دو Palette سوییچ می‌کنه؛ نیازی به نگه‌داری و Swap دستی دو
+    // شیء Theme جدا نیست.
+    //
+    // چرا هر دو پالت («فولاد و کهربا») دقیقاً طبق مفهوم طراحی این گفتگو
+    // تعریف شده‌اند (نه پالت پیشنهادی Qwen): طبق تصمیم نهایی — کهربای
+    // مذاب پلیمر (Amber) تنها عنصریه که این پروژه رو از هزاران Dashboard
+    // مشابه با پالت Navy/Emerald/Cyan متمایز می‌کنه؛ فقط ساختار Border/
+    // Elevation از اجرای خوب Qwen قرض گرفته شده.
+    private readonly MudTheme _theme = new()
+    {
+        PaletteLight = new PaletteLight
+        {
+            Background = "#F4F6F8",
+            Surface = "#FFFFFF",
+            AppbarBackground = "#2C5F8A",
+            DrawerBackground = "#FFFFFF",
+
+            Primary = "#2C5F8A",     // آبی فولادی — برند اصلی
+            Tertiary = "#E07A3F",    // کهربای مذاب — Accent صنعتی/داستان برند
+
+            Success = "#3FA66B",
+            Warning = "#E8A23D",
+            Error = "#C94F4F",
+            Info = "#2C5F8A",
+
+            TextPrimary = "#1F2933",
+            TextSecondary = "#52606D",
+
+            LinesDefault = "#DCE3E8",  // Border ظریف، الهام از اجرای Qwen
+            AppbarText = "#F4F6F8",
+        },
+        PaletteDark = new PaletteDark
+        {
+            Background = "#1C2530",
+            Surface = "#26313D",
+            AppbarBackground = "#1C2530",
+            DrawerBackground = "#1C2530",
+
+            Primary = "#4A85B5",     // آبی فولادی روشن‌تر، برای کنتراست کافی روی پس‌زمینه تیره
+            Tertiary = "#E07A3F",    // کهربا بدون تغییر — عنصر ثابت هویت برند در هر دو حالت
+
+            Success = "#4FBE82",
+            Warning = "#F0B25C",
+            Error = "#E06767",
+            Info = "#4A85B5",
+
+            TextPrimary = "#F2F5F7",
+            TextSecondary = "#A9B4BD",
+
+            LinesDefault = "#34404D",
+            AppbarText = "#F2F5F7",
+        },
+        Typography = new Typography
+        {
+            Default = new DefaultTypography { FontFamily = ["Vazirmatn", "sans-serif"] }
+        }
+    };
+
+    [Inject] private IAuthTokenStore TokenStore { get; set; } = default!;
+    [Inject] private IThemeModeStore ThemeModeStore { get; set; } = default!;
+    [Inject] private CustomAuthenticationStateProvider AuthStateProvider { get; set; } = default!;
+    [Inject] private NavigationManager Navigation { get; set; } = default!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // چرا این کار در OnAfterRenderAsync (نه OnInitializedAsync)
+            // انجام می‌شه: طبق همون دلیل تکرارشونده در پروژه (مثلاً
+            // ErpApiClient) — دسترسی به Browser Storage فقط بعد از اولین
+            // Render کامل (که یعنی اتصال SignalR/WASM برقرار شده) ممکنه؛
+            // قبلش همیشه InvalidOperationException می‌ده.
+            var savedPreference = await ThemeModeStore.GetIsDarkModeAsync();
+            if (savedPreference.HasValue)
+            {
+                _isDarkMode = savedPreference.Value;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        _isDarkMode = !_isDarkMode;
+        await ThemeModeStore.SaveIsDarkModeAsync(_isDarkMode);
+    }
+
+    private async Task HandleLogoutAsync()
+    {
+        await TokenStore.ClearTokensAsync();
+        AuthStateProvider.NotifyUserChanged();
+        Navigation.NavigateTo("/login", forceLoad: true);
+    }
+}

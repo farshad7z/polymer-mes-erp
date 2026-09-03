@@ -1,0 +1,273 @@
+﻿@page "/roles"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using Erp.Shared.Contracts.Roles
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Web
+@using MudBlazor
+@inject IRoleService RoleService
+@inject ISnackbar Snackbar
+
+<PageTitle>مدیریت نقش‌ها</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-4">
+    <MudText Typo="Typo.h4" Class="mb-4">مدیریت نقش‌ها</MudText>
+
+    <MudGrid>
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-4" Elevation="2">
+                <MudText Typo="Typo.h6" Class="mb-2">نقش‌ها</MudText>
+
+                <MudTextField @bind-Value="_newRoleName" Label="نام نقش جدید" Class="mb-2" />
+                <MudButton
+                    Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                    OnClick="HandleCreateRoleAsync" Disabled="_isCreatingRole">
+                    افزودن نقش
+                </MudButton>
+
+                <MudDivider Class="my-3" />
+
+                @if (_roles is null)
+                {
+                    <MudProgressCircular Indeterminate="true" />
+                }
+                else
+                {
+                    @* چرا SelectedValue/SelectedValueChanged جدا از هم (نه @bind-):
+                       طبق رفع خطای این گفتگو — MudList اجازه نمی‌دهد این دو با هم
+                       به‌صورت @bind استفاده شوند؛ این نسخه دستی، هم مقدار را نشان
+                       می‌دهد هم روی تغییرش واکنش نشان می‌دهد. *@
+                    <MudList T="Guid" SelectedValue="_selectedRoleId" SelectedValueChanged="HandleRoleSelectedAsync">
+                        @foreach (var role in _roles)
+                        {
+                            <MudListItem Value="@role.Id">
+                                @role.Name
+                                @if (role.IsSystemRole)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Info" Class="ml-2">سیستمی</MudChip>
+                                }
+                                <MudText Typo="Typo.caption" Class="d-block">
+                                    @role.PermissionCount مجوز فعال
+                                </MudText>
+                            </MudListItem>
+                        }
+                    </MudList>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="8">
+            <MudPaper Class="pa-4" Elevation="2">
+                @if (_selectedRoleId == Guid.Empty)
+                {
+                    <MudText Typo="Typo.body1" Color="Color.Secondary">
+                        یک نقش را از لیست سمت راست انتخاب کنید تا دسترسی‌های آن را مدیریت کنید.
+                    </MudText>
+                }
+                else if (_permissionGroups is null || _selectedPermissionIds is null)
+                {
+                    <MudProgressCircular Indeterminate="true" />
+                }
+                else
+                {
+                    var isSelectedRoleSystemRole = _roles?.FirstOrDefault(r => r.Id == _selectedRoleId)?.IsSystemRole ?? false;
+
+                    @if (isSelectedRoleSystemRole)
+                    {
+                        <MudAlert Severity="Severity.Info" Class="mb-3">
+                            این یک نقش سیستمی است و دسترسی‌های آن قابل تغییر نیست.
+                        </MudAlert>
+                    }
+
+                    @* چرا این هشدار مربوط به Concurrency اینجا اضافه شده (سناریوی
+                       جدید این مرحله): اگر کاربر مدت‌ها این صفحه را باز نگه‌داشته
+                       (مثلاً یک تب فراموش‌شده) و شخص دیگری هم‌زمان تغییر داده، بهتر
+                       است پیش از تلاش برای ذخیره، یک یادآوری ملایم ببیند. *@
+                    @if (_concurrencyWarning is not null)
+                    {
+                        <MudAlert Severity="Severity.Warning" Class="mb-3" ShowCloseIcon="true"
+                                   CloseIconClicked="@(() => _concurrencyWarning = null)">
+                            @_concurrencyWarning
+                        </MudAlert>
+                    }
+
+                    @foreach (var group in _permissionGroups)
+                    {
+                        <MudText Typo="Typo.subtitle1" Class="mt-3 mb-1">@group.Module</MudText>
+                        <MudDivider Class="mb-2" />
+
+                        @foreach (var permission in group.Permissions)
+                        {
+                            <MudCheckBox
+                                T="bool"
+                                Value="@_selectedPermissionIds.Contains(permission.Id)"
+                                ValueChanged="@((bool isChecked) => TogglePermission(permission.Id, isChecked))"
+                                Disabled="isSelectedRoleSystemRole"
+                                Label="@permission.Description" />
+                        }
+                    }
+
+                    @if (!isSelectedRoleSystemRole)
+                    {
+                        <MudButton
+                            Variant="Variant.Filled" Color="Color.Primary" Class="mt-4"
+                            OnClick="HandleSavePermissionsAsync" Disabled="_isSavingPermissions">
+                            @(_isSavingPermissions ? "در حال ذخیره..." : "ذخیره تغییرات")
+                        </MudButton>
+                    }
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+</MudContainer>
+
+@code {
+    private List<RoleListItemResponse>? _roles;
+    private List<PermissionModuleGroupResponse>? _permissionGroups;
+    private HashSet<Guid>? _selectedPermissionIds;
+    private Guid _selectedRoleId = Guid.Empty;
+    private string _newRoleName = "";
+    private string? _concurrencyWarning;
+    private bool _isCreatingRole;
+    private bool _isSavingPermissions;
+
+    // ⚠️ نقطه‌ی حیاتی این مرحله: RowVersion دریافتی از سرور باید نگه‌داری
+    // شود تا لحظه‌ی ذخیره، دقیقاً همان مقداری که کاربر با آن شروع کرده را
+    // به سرور برگردانیم — طبق سناریوی UpdateRolePermissionsHandler که
+    // OriginalValue را از این مقدار می‌خواند تا تشخیص دهد آیا رکورد از آن
+    // زمان تغییر کرده یا نه.
+    private uint _currentRowVersion;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRolesAsync();
+        await LoadPermissionGroupsAsync();
+    }
+
+    private async Task LoadRolesAsync()
+    {
+        var result = await RoleService.GetRolesAsync();
+        if (result.IsSuccess)
+        {
+            _roles = result.Value;
+        }
+        else
+        {
+            Snackbar.Add(result.ErrorMessage ?? "خطا در بارگذاری نقش‌ها.", Severity.Error);
+        }
+    }
+
+    private async Task LoadPermissionGroupsAsync()
+    {
+        var result = await RoleService.GetAllPermissionsAsync();
+        if (result.IsSuccess)
+        {
+            _permissionGroups = result.Value;
+        }
+    }
+
+    private async Task HandleCreateRoleAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newRoleName))
+        {
+            Snackbar.Add("نام نقش نمی‌تواند خالی باشد.", Severity.Warning);
+            return;
+        }
+
+        _isCreatingRole = true;
+        try
+        {
+            var result = await RoleService.CreateRoleAsync(_newRoleName);
+
+            if (result.IsSuccess)
+            {
+                Snackbar.Add("نقش با موفقیت ایجاد شد.", Severity.Success);
+                _newRoleName = "";
+                await LoadRolesAsync();
+            }
+            else
+            {
+                Snackbar. Add(result.ErrorMessage ?? "خطا در ایجاد نقش.", Severity.Error);
+            }
+        }
+        finally
+        {
+            _isCreatingRole = false;
+        }
+    }
+
+    private async Task HandleRoleSelectedAsync(Guid roleId)
+    {
+        _selectedRoleId = roleId;
+        _selectedPermissionIds = null;
+        _concurrencyWarning = null;
+
+        var result = await RoleService.GetRolePermissionsAsync(roleId);
+        if (result.IsSuccess)
+        {
+            _selectedPermissionIds = result.Value!.PermissionIds.ToHashSet();
+            // چرا این مقدار همین‌جا ذخیره می‌شود (نه لحظه‌ی Save): این
+            // دقیقاً «لحظه‌ی شروع ویرایش» کاربر است — هر تغییری که از این
+            // لحظه به بعد توسط شخص دیگری رخ دهد، باید تشخیص داده شود.
+            _currentRowVersion = result.Value.RowVersion;
+        }
+        else
+        {
+            Snackbar.Add(result.ErrorMessage ?? "خطا در بارگذاری دسترسی‌ها.", Severity.Error);
+        }
+    }
+
+    private void TogglePermission(Guid permissionId, bool isChecked)
+    {
+        if (isChecked)
+            _selectedPermissionIds?.Add(permissionId);
+        else
+            _selectedPermissionIds?.Remove(permissionId);
+    }
+
+    private async Task HandleSavePermissionsAsync()
+    {
+        if (_selectedPermissionIds is null) return;
+
+        _isSavingPermissions = true;
+        _concurrencyWarning = null;
+
+        try
+        {
+            var result = await RoleService.UpdateRolePermissionsAsync(
+                _selectedRoleId, _selectedPermissionIds.ToList(), _currentRowVersion);
+
+            if (result.IsSuccess)
+            {
+                Snackbar.Add("دسترسی‌های نقش با موفقیت به‌روزرسانی شد.", Severity.Success);
+                await LoadRolesAsync();
+
+                // چرا بعد از ذخیره‌ی موفق، دوباره GetRolePermissionsAsync
+                // صدا زده می‌شود (نه فقط RowVersion را دستی +۱ کنیم): تنها
+                // راه مطمئن برای دانستن RowVersion *واقعی* جدید بعد از
+                // UPDATE، خواندن دوباره از سرور است — حدس زدن آن سمت
+                // کلاینت (مثلاً با فرض «همیشه دقیقاً یک واحد افزایش
+                // می‌یابد») یک فرض شکننده درباره‌ی جزئیات داخلی PostgreSQL است.
+                await HandleRoleSelectedAsync(_selectedRoleId);
+            }
+            else
+            {
+                // ⚠️ اینجا دقیقاً همان لحظه‌ای است که خطای Conflict (۴۰۹)
+                // که در UpdateRolePermissionsHandler طراحی کردیم، به کاربر
+                // نمایش داده می‌شود — طبق سناریوی کامل: کاربر باید بفهمد
+                // چرا ذخیره نشد و چیکار کند.
+                _concurrencyWarning = result.ErrorMessage;
+                Snackbar.Add(result.ErrorMessage ?? "خطا در ذخیره تغییرات.", Severity.Error);
+
+                // چرا در حالت Conflict، داده را خودکار Refresh می‌کنیم:
+                // تا کاربر بلافاصله آخرین نسخه (شامل تغییرات شخص دیگر) و
+                // RowVersion به‌روز را ببیند، آماده برای تلاش دوباره.
+                await HandleRoleSelectedAsync(_selectedRoleId);
+            }
+        }
+        finally
+        {
+            _isSavingPermissions = false;
+        }
+    }
+}

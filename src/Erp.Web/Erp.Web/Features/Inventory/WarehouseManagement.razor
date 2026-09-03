@@ -1,0 +1,260 @@
+﻿@page "/inventory/warehouses"
+@rendermode InteractiveServer
+
+@* ============================================================
+    مجوز موردنیاز: مشاهده انبارها (Warehouse_View)
+    ============================================================
+    این صفحه فقط برای کاربرانی قابل‌دسترس است که مجوز
+    "Inventory.Warehouse.View" را داشته باشند.
+    در غیر این صورت، کاربر با خطای 403 (Forbidden) مواجه می‌شود.
+
+⚠️ توجه: حتی اگر کاربر مجوز Warehouse_View را داشته باشد،
+    لیست انبارها بر اساس UserWarehouseAccess در Backend فیلتر می‌شود.
+    بنابراین هر کاربر فقط انبارهایی را می‌بیند که به آن‌ها دسترسی دارد.
+    ============================================================ *@
+@attribute [Authorize(Policy = "Inventory.Warehouse.View")]
+
+@* ============================================================
+    تزریق وابستگی‌ها (Dependency Injection)
+    ============================================================ *@
+@inject IInventoryService InventoryService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>مدیریت انبارها</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-4">
+    <!-- ============================================================
+         هدر صفحه: عنوان + دکمه‌ی ایجاد انبار جدید
+         ============================================================ -->
+    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-4">
+        <MudText Typo="Typo.h4">مدیریت انبارها</MudText>
+
+        <!-- ============================================================
+             دکمه‌ی «انبار جدید» — فقط برای کاربران با مجوز Warehouse_Create نمایش داده می‌شود
+             ============================================================
+             ⚠️ توجه: این دکمه صرفاً برای کاربران با مجوز Warehouse_Create
+             قابل‌مشاهده است. کاربرانی که فقط مجوز Warehouse_View دارند،
+             نمی‌توانند انبار جدید ایجاد کنند (طبق ماتریس دسترسی سند ۳، بخش ۸.۳).
+             ============================================================ -->
+        <AuthorizeView Policy="Inventory.Warehouse.Create">
+            <Authorized>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="OpenCreateWarehouseDialogAsync">
+                    انبار جدید
+                </MudButton>
+            </Authorized>
+        </AuthorizeView>
+    </MudStack>
+
+    <!-- ============================================================
+         نمایش وضعیت‌های مختلف صفحه (Loading, Empty, Data)
+         ============================================================ -->
+    <!-- ۱. وضعیت بارگذاری (Loading) — در حال دریافت داده از سرور -->
+    @if (_warehouses is null)
+    {
+        <MudProgressCircular Indeterminate="true" Class="mx-auto" />
+    }
+    <!-- ۲. وضعیت خالی (Empty) — هیچ انباری برای نمایش وجود ندارد -->
+    else if (_warehouses.Count == 0)
+    {
+    <!-- ============================================================
+             پیام خاص برای لیست خالی (طبق سند ۳، بخش ۷.۵)
+             ============================================================
+             چرا این پیام خاص (نه فقط جدول خالی)؟
+
+             طبق سند ۳ (بخش ۷.۵)، لیست انبارها بر اساس UserWarehouseAccess
+             در Backend فیلتر می‌شود. یک لیست خالی می‌تواند دو حالت داشته باشد:
+             1. «هیچ انباری در سیستم تعریف نشده است.»
+             2. «کاربر به هیچ انباری دسترسی ندارد.»
+
+             برای کاربران با نقش Admin (HasAccessToAllWarehouses = true)
+             فقط حالت اول ممکن است، اما این پیام برای هر دو حالت گویا و
+             بی‌ضرر است و کاربر را به مدیر سیستم ارجاع می‌دهد.
+             ============================================================ -->
+    <MudAlert Severity="Severity.Info">
+        هیچ انباری یافت نشد. اگر انتظار داشتید انبارهایی ببینید، ممکن
+        است به آن‌ها دسترسی نداشته باشید — با مدیر سیستم تماس بگیرید.
+    </MudAlert>
+    }
+    <!-- ۳. وضعیت دارای داده (Data) — نمایش جدول انبارها -->
+    else
+    {
+    <!-- ============================================================
+             جدول لیست انبارها (Warehouses Table)
+             ============================================================
+             - Dense: فشرده‌تر برای نمایش اطلاعات بیشتر در صفحه
+             - Hover: هایلایت ردیف هنگام هاور برای بهبود تجربه‌ی کاربری
+             - Items: داده‌های جدول از _warehouses تأمین می‌شود
+             ============================================================ -->
+    <MudTable Items="_warehouses" Dense="true" Hover="true">
+        <HeaderContent>
+            <MudTh>کد</MudTh>
+            <MudTh>نام</MudTh>
+            <MudTh>پیش‌فرض</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd>@context.Code</MudTd>
+            <MudTd>@context.Name</MudTd>
+            <MudTd>
+                <!-- ============================================================
+                         نمایش وضعیت پیش‌فرض با MudChip
+                         ============================================================
+                         - اگر انبار پیش‌فرض باشد: برچسب «پیش‌فرض» با رنگ Primary
+                         - در غیر این صورت: سلول خالی (بدون برچسب)
+                         ============================================================ -->
+                @if (context.IsDefault)
+                {
+                    <MudChip T="string" Color="Color.Primary" Size="Size.Small">
+                        پیش‌فرض
+                    </MudChip>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+    }
+</MudContainer>
+
+@code {
+    // ================================================================
+    // متغیرهای سطح صفحه (Page Variables)
+    // ================================================================
+
+    /// <summary>
+    /// لیست انبارهای بارگذاری‌شده از سرور (فیلترشده بر اساس دسترسی کاربر).
+    /// </summary>
+    /// <remarks>
+    /// <para><b>مطابق با سند ۳، بخش ۷.۵ (مشاهده انبارها):</b></para>
+    /// مقدار <c>null</c> به معنی «در حال بارگذاری» است.
+    /// لیست خالی ([]) به معنی «هیچ انباری برای نمایش وجود ندارد» است
+    /// (یا به‌دلیل عدم وجود انبار یا به‌دلیل عدم دسترسی کاربر).
+    /// <para/>
+    /// <b>نکتهٔ امنیتی مهم:</b>
+    /// این لیست در Backend (در <see cref="GetWarehouseListHandler"/>) بر اساس
+    /// <see cref="UserWarehouseAccess"/> فیلتر می‌شود. بنابراین:
+    /// <list type="bullet">
+    /// <item>کاربران با <c>HasAccessToAllWarehouses = true</c>:
+    /// تمام انبارهای شرکت را می‌بینند.</item>
+    /// <item>کاربران با <c>HasAccessToAllWarehouses = false</c>:
+    /// فقط انبارهایی را می‌بینند که در <see cref="UserWarehouseAccess"/>
+    /// برای آن‌ها ثبت شده است.</item>
+    /// </list>
+    /// </remarks>
+    private List<WarehouseListItemResponse>? _warehouses;
+
+    // ================================================================
+    // چرخه‌ی حیات کامپوننت (Component Lifecycle)
+    // ================================================================
+
+    /// <summary>
+    /// بارگذاری اولیه‌ی صفحه — اجرا در زمان Initialize کامپوننت.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریو:</b></para>
+    /// کاربر به صفحه‌ی «مدیریت انبارها» وارد می‌شود.
+    /// سیستم به‌طور خودکار لیست انبارهای قابل‌دسترس را از سرور بارگذاری می‌کند.
+    /// <para/>
+    /// <b>جریان اجرا:</b>
+    /// <list type="number">
+    /// <item>صفحه Render می‌شود و <see cref="MudProgressCircular"/> (چرخ‌اندازه) نمایش داده می‌شود.</item>
+    /// <item>متد <see cref="LoadWarehousesAsync"/> فراخوانی می‌شود.</item>
+    /// <item>پس از دریافت داده، جدول یا پیام مناسب نمایش داده می‌شود.</item>
+    /// </list>
+    /// </remarks>
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadWarehousesAsync();
+    }
+
+    // ================================================================
+    // متدهای Business (Business Logic Methods)
+    // ================================================================
+
+    /// <summary>
+    /// بارگذاری لیست انبارهای قابل‌دسترس از سرور از طریق <see cref="IInventoryService"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریوی موفق:</b></para>
+    /// <list type="bullet">
+    /// <item>درخواست به سرور ارسال می‌شود.</item>
+    /// <item>لیست انبارهای فیلترشده (بر اساس دسترسی کاربر) دریافت می‌شود و در <see cref="_warehouses"/> ذخیره می‌شود.</item>
+    /// <item>جدول یا پیام مناسب به‌طور خودکار به‌روزرسانی می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>سناریوی خطا:</b>
+    /// <list type="bullet">
+    /// <item>درخواست با خطا مواجه می‌شود (مثلاً قطعی شبکه، خطای ۵۰۰ و ...).</item>
+    /// <item>پیام خطا در <see cref="Snackbar"/> نمایش داده می‌شود.</item>
+    /// <item>لیست انبارها خالی باقی می‌ماند یا وضعیت قبلی حفظ می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>Edge Cases:</b>
+    /// <list type="bullet">
+    /// <item><b>کاربر بدون دسترسی به هیچ انباری:</b> سرور لیست خالی ([]) برمی‌گرداند.
+    /// پیام «هیچ انباری یافت نشد...» نمایش داده می‌شود.</item>
+    /// <item><b>کاربر با نقش Admin:</b> تمام انبارهای شرکت نمایش داده می‌شوند.</item>
+    /// <item><b>لغو عملیات (Cancellation):</b> در صورت بسته‌شدن صفحه، درخواست لغو می‌شود
+    /// (پشتیبانی از <see cref="CancellationToken"/>).</item>
+    /// </list>
+    /// </remarks>
+    private async Task LoadWarehousesAsync()
+    {
+        // ارسال درخواست به سرویس (با CancellationToken پیش‌فرض)
+        var result = await InventoryService.GetWarehousesAsync();
+
+        if (result.IsSuccess)
+        {
+            _warehouses = result.Value;
+        }
+        else
+        {
+            // نمایش پیام خطا در Snackbar (MudBlazor)
+            Snackbar.Add(result.ErrorMessage ?? "خطا در بارگذاری انبارها.", Severity.Error);
+        }
+    }
+
+    /// <summary>
+    /// باز کردن Dialog برای ایجاد انبار جدید.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریو:</b></para>
+    /// کاربر روی دکمهٔ «انبار جدید» کلیک می‌کند.
+    /// یک Dialog (پنجرهٔ محاوره‌ای) با فرم ایجاد انبار باز می‌شود.
+    /// <para/>
+    /// <b>جریان اجرا:</b>
+    /// <list type="number">
+    /// <item>Dialog با عنوان «افزودن انبار جدید» و کامپوننت <see cref="CreateWarehouseDialog"/> نمایش داده می‌شود.</item>
+    /// <item>کاربر فرم را پر کرده و دکمه‌ی «ثبت» را می‌زند.</item>
+    /// <item>Dialog بسته شده و <see cref="DialogResult"/> بازگردانده می‌شود.</item>
+    /// <item>اگر نتیجه موفقیت‌آمیز بود (Dialog بسته نشده بود)، لیست انبارها مجدداً بارگذاری می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>سناریوی لغو (Canceled):</b>
+    /// <list type="bullet">
+    /// <item>کاربر روی دکمه‌ی «انصراف» کلیک می‌کند.</item>
+    /// <item><see cref="DialogResult.Canceled"/> = <c>true</c> → لیست مجدداً بارگذاری نمی‌شود.</item>
+    /// <item>صفحه در وضعیت قبلی باقی می‌ماند.</item>
+    /// </list>
+    /// <para/>
+    /// <b>نکتهٔ امنیتی:</b>
+    /// این Dialog فقط برای کاربرانی نمایش داده می‌شود که مجوز <c>Warehouse_Create</c> را دارند
+    /// (کنترل شده با <see cref="AuthorizeView"/> در Markup).
+    /// </remarks>
+    private async Task OpenCreateWarehouseDialogAsync()
+    {
+        // نمایش Dialog با کامپوننت CreateWarehouseDialog
+        // ⚠️ توجه: مسیر کامپوننت باید دقیقاً مشخص شود:
+        // Erp.Web.Features.Inventory.Components.CreateWarehouseDialog
+        var dialog = await DialogService.ShowAsync<Components.CreateWarehouseDialog>("افزودن انبار جدید");
+
+        // انتظار برای نتیجه‌ی Dialog
+        var result = await dialog.Result;
+
+        // اگر Dialog با موفقیت (بدون لغو) بسته شده باشد، لیست را به‌روزرسانی کن
+        if (result is not null && !result.Canceled)
+        {
+            await LoadWarehousesAsync();
+        }
+    }
+}

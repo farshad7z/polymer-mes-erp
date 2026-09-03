@@ -1,0 +1,218 @@
+﻿@* ============================================================
+    منوی ناوبری اصلی (Main Navigation Menu)
+    ============================================================
+    این کامپوننت، نوار کناری (Sidebar) برنامه را تشکیل می‌دهد
+    و شامل لینک‌های دسترسی به تمام ماژول‌های سیستم است.
+
+⚠️ معماری امنیتی (طبق سند ۲، بخش ۸):
+    ============================================================
+    - هر آیتم منو با AuthorizeView محافظت شده است تا کاربران فقط
+      لینک‌های مجاز خود را ببینند.
+    - نمایش گروه «انبار» به‌صورت پویا و بر اساس مجموعه‌ای از
+      Permissionها کنترل می‌شود (نه یک Policy واحد).
+    ============================================================ *@
+
+@using Microsoft.AspNetCore.Components.Authorization
+@using Erp.Shared.Constants
+@inject AuthenticationStateProvider AuthStateProvider
+
+<MudNavMenu>
+    <!-- ============================================================
+         داشبورد (Dashboard) — بدون نیاز به Permission خاص
+         ============================================================ -->
+    <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">
+        داشبورد
+    </MudNavLink>
+
+    <!-- ============================================================
+         مدیریت کاربران — نیاز به مجوز Core.User_Manage
+         ============================================================ -->
+    <AuthorizeView Policy="@Permissions.Core.User_Manage">
+        <Authorized>
+            <MudNavLink Href="/users" Icon="@Icons.Material.Filled.People">
+                مدیریت کاربران
+            </MudNavLink>
+        </Authorized>
+    </AuthorizeView>
+
+    <!-- ============================================================
+         مدیریت نقش‌ها — نیاز به مجوز Core.Role_Manage
+         ============================================================ -->
+    <AuthorizeView Policy="@Permissions.Core.Role_Manage">
+        <Authorized>
+            <MudNavLink Href="/roles" Icon="@Icons.Material.Filled.AdminPanelSettings">
+                مدیریت نقش‌ها
+            </MudNavLink>
+        </Authorized>
+    </AuthorizeView>
+
+    <!-- ============================================================
+         مدیریت لایسنس — نیاز به مجوز Licensing.Installation_View
+         ============================================================ -->
+    <AuthorizeView Policy="@Permissions.Licensing.Installation_View">
+        <Authorized>
+            <MudNavLink Href="/license" Icon="@Icons.Material.Filled.VerifiedUser">
+                مدیریت لایسنس
+            </MudNavLink>
+        </Authorized>
+    </AuthorizeView>
+
+    <!-- ============================================================
+         ⭐ ماژول انبار (Inventory) — نمایش گروهی پویا
+         ============================================================
+         ⚠️ رفع مستقیم سوال ۳ این گفتگو:
+         نمایش خود گروه «انبار» به یک چک دستی روی مجموعه‌ی Permissionهای
+         ماژول وابسته شده است (نه یک Policy واحد ساده که Warehouse Operator
+         با فقط Stock_Adjust را از دیدن کل منو محروم می‌کرد).
+
+         هر NavLink داخلی همچنان با AuthorizeView اختصاصی خودش کنترل
+         می‌شود — این دو لایه با هم، دقیقاً تضمین می‌کنند:
+         «اگر حداقل به یک بخش انبار دسترسی داری، گروه را می‌بینی؛
+         ولی فقط زیرمنوهایی که واقعاً به‌شان دسترسی داری را می‌بینی».
+         ============================================================ -->
+    @if (_hasAnyInventoryAccess)
+    {
+        <MudNavGroup Title="انبار" Icon="@Icons.Material.Filled.Inventory" Expanded="true">
+            <!-- ============================================================
+                 کالاها — نیاز به مجوز Product_View
+                 ============================================================ -->
+            <AuthorizeView Policy="@Permissions.Inventory.Product_View">
+                <Authorized>
+                    <MudNavLink Href="/inventory/products">کالاها</MudNavLink>
+                </Authorized>
+            </AuthorizeView>
+
+            <!-- ============================================================
+                 انبارها — نیاز به مجوز Warehouse_View
+                 ============================================================ -->
+            <AuthorizeView Policy="@Permissions.Inventory.Warehouse_View">
+                <Authorized>
+                    <MudNavLink Href="/inventory/warehouses">انبارها</MudNavLink>
+                </Authorized>
+            </AuthorizeView>
+
+            <!-- ============================================================
+                 موجودی — نیاز به مجوز Stock_View (در صفحه اعمال می‌شود)
+                 ============================================================
+                 ⚠️ چرا این لینک به هیچ AuthorizeView جدایی نیاز ندارد؟
+                 طبق همان منطق StockManagement.razor، خود صفحه با Stock_View
+                 محافظت می‌شود. اینجا فقط کافی است اگر کاربر هرکدام از
+                 Stock_View/Adjust/Transfer را داشته باشد (که در
+                 _hasAnyInventoryAccess چک شده)، لینک نمایش داده شود.
+                 ============================================================ -->
+            <AuthorizeView Policy="@Permissions.Inventory.Stock_View">
+                <Authorized><MudNavLink Href="/inventory/stock">موجودی</MudNavLink></Authorized>
+            </AuthorizeView>
+
+            <!-- ============================================================
+                 دسته‌بندی‌ها — نیاز به مجوز Category_Manage
+                 ============================================================ -->
+            <AuthorizeView Policy="@Permissions.Inventory.Category_Manage">
+                <Authorized>
+                    <MudNavLink Href="/inventory/categories">دسته‌بندی‌ها</MudNavLink>
+                </Authorized>
+            </AuthorizeView>
+
+            <!-- ============================================================
+                 واحدها — نیاز به مجوز UnitOfMeasure_Manage
+                 ============================================================ -->
+            <AuthorizeView Policy="@Permissions.Inventory.UnitOfMeasure_Manage">
+                <Authorized>
+                    <MudNavLink Href="/inventory/units-of-measure">واحدها</MudNavLink>
+                </Authorized>
+            </AuthorizeView>
+        </MudNavGroup>
+    }
+</MudNavMenu>
+
+@code {
+    // ================================================================
+    // متغیرهای سطح کامپوننت (Component Variables)
+    // ================================================================
+
+    /// <summary>
+    /// نشان‌دهنده‌ی این‌که آیا کاربر حداقل به یکی از بخش‌های ماژول
+    /// انبار دسترسی دارد یا خیر.
+    /// </summary>
+    /// <remarks>
+    /// این مقدار در <see cref="OnInitializedAsync"/> بر اساس
+    /// Permissionهای کاربر محاسبه می‌شود.
+    /// </remarks>
+    private bool _hasAnyInventoryAccess;
+
+    // ================================================================
+    // لیست Permissionهای مرتبط با ماژول انبار
+    // ================================================================
+
+    /// <summary>
+    /// لیست تمام Permissionهای مرتبط با ماژول انبار.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>چرا این‌ها به‌عنوان یک لیست ثابت تعریف شدند (نه Hardcode تکراری در Handle)؟</b></para>
+    /// تک‌جا نگه‌داشتن لیست Permissionهای «مرتبط با ماژول انبار»
+    /// یعنی وقتی یک Permission جدید (مثلاً در آینده Report_View) اضافه
+    /// شد، فقط همین یک لیست باید به‌روز شود.
+    /// <para/>
+    /// این لیست در <see cref="OnInitializedAsync"/> برای محاسبه‌ی
+    /// <see cref="_hasAnyInventoryAccess"/> استفاده می‌شود.
+    /// </remarks>
+    private static readonly string[] InventoryRelatedPermissions =
+    [
+        Permissions.Inventory.Product_View,
+        Permissions.Inventory.Warehouse_View,
+        Permissions.Inventory.Stock_View,
+        Permissions.Inventory.Stock_Adjust,
+        Permissions.Inventory.Stock_Transfer,
+        Permissions.Inventory.Category_Manage,
+        Permissions.Inventory.UnitOfMeasure_Manage,
+    ];
+
+    // ================================================================
+    // چرخه‌ی حیات کامپوننت (Component Lifecycle)
+    // ================================================================
+
+    /// <summary>
+    /// مقداردهی اولیه‌ی کامپوننت — محاسبه‌ی دسترسی کاربر به ماژول انبار.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>چرا مستقیم AuthenticationStateProvider (نه یک AuthorizeView تو در تو)؟</b></para>
+    /// چون هدف اینجا یک تصمیم <b>"OR منطقی روی چند Permission"</b> است
+    /// که خود AuthorizeView (طبق محدودیت «فقط یک Policy» که در ابتدای
+    /// این پاسخ توضیح داده شد) پشتیبانی نمی‌کند — این تنها راه تمیز
+    /// برای این سناریوی خاص است، بدون نیاز به یک IAuthorizationPolicyProvider
+    /// سفارشی پیچیده‌تر (که برای همین یک مورد Overengineering بود).
+    /// <para/>
+    /// <b>جریان اجرا:</b>
+    /// <list type="number">
+    /// <item>وضعیت احراز هویت کاربر از <see cref="AuthenticationStateProvider"/> دریافت می‌شود.</item>
+    /// <item>همه‌ی Claimهای با نوع "permission" استخراج می‌شوند.</item>
+    /// <item>بررسی می‌شود که آیا حداقل یکی از Permissionهای لیست
+    /// <see cref="InventoryRelatedPermissions"/> در مجموعه‌ی Claimهای کاربر وجود دارد.</item>
+    /// <item>نتیجه در <see cref="_hasAnyInventoryAccess"/> ذخیره می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>سناریوهای تست:</b>
+    /// <list type="bullet">
+    /// <item><b>کاربر با مجوز Product_View:</b> گروه انبار را می‌بیند و
+    /// فقط لینک «کالاها» برای او قابل‌دسترس است.</item>
+    /// <item><b>کاربر با مجوز Stock_Adjust:</b> گروه انبار را می‌بیند و
+    /// فقط لینک «موجودی» برای او قابل‌دسترس است.</item>
+    /// <item><b>کاربر بدون هیچ مجوز انبار:</b> گروه انبار را نمی‌بیند.</item>
+    /// </list>
+    /// </remarks>
+    protected override async Task OnInitializedAsync()
+    {
+        // دریافت وضعیت احراز هویت کاربر
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+
+        // استخراج تمام Permissionهای کاربر از Claimها
+        // ⚠️ توجه: نوع Claim باید "permission" باشد (مطابق با تنظیمات JWT)
+        var userPermissions = authState.User.Claims
+            .Where(c => c.Type == "permission")
+            .Select(c => c.Value)
+            .ToHashSet();
+
+        // بررسی وجود حداقل یکی از Permissionهای مرتبط با انبار
+        _hasAnyInventoryAccess = InventoryRelatedPermissions.Any(userPermissions.Contains);
+    }
+}

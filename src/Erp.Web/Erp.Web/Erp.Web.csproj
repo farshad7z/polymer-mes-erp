@@ -1,0 +1,82 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+
+    <!-- فعال بودن Nullable Reference Types -->
+    <Nullable>enable</Nullable>
+
+    <!-- فعال بودن Implicit Usings -->
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!-- جلوگیری از Exception مربوط به Navigation در Blazor -->
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Remove="Features\Inventory\oxm0tooc.apk~" />
+  </ItemGroup>
+
+
+  <!-- ============================================================
+       NuGet Packages
+       ============================================================ -->
+  <ItemGroup>
+
+    <!--
+        MudBlazor
+        کتابخانه UI اصلی پروژه ERP
+    -->
+    <PackageReference Include="MudBlazor" Version="9.8.0" />
+
+    <!--
+        JWT
+        برای ایجاد / اعتبارسنجی توکن‌های JWT
+    -->
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.22.0" />
+
+    <!--
+        Blazor WebAssembly Server
+       
+        برای Hosting / Server مربوط به Client پروژه
+    -->
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.11" />
+
+  </ItemGroup>
+
+
+  <!-- ============================================================
+       Project References
+       ============================================================ -->
+  <ItemGroup>
+
+    <!--
+        Shared
+        DTOها، Responseها، Requestها و مدل‌های مشترک
+        بین Client و Server
+    -->
+    <ProjectReference Include="..\..\Erp.Shared\Erp.Shared.csproj" />
+
+    <!--
+        Blazor Client
+        
+        پروژه Frontend / Client
+    -->
+    <ProjectReference Include="..\Erp.Web.Client\Erp.Web.Client.csproj" />
+
+  </ItemGroup>
+
+
+  <!-- ============================================================
+       Project Folders
+       ============================================================ -->
+  <ItemGroup>
+
+    <!--
+        پوشه Shared برای Componentها / Layoutهای مشترک
+    -->
+    <Folder Include="Shared\" />
+
+  </ItemGroup>
+
+</Project>

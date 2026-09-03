@@ -1,0 +1,115 @@
+﻿@using System.ComponentModel.DataAnnotations
+@inject IUserService UserService
+
+<MudDialog>
+    <DialogContent>
+        <EditForm Model="_model" OnValidSubmit="HandleSubmitAsync">
+            <DataAnnotationsValidator />
+
+            <MudTextField @bind-Value="_model.Username" Label="نام کاربری" Class="mb-3" />
+            <MudTextField @bind-Value="_model.Password" Label="رمز عبور" InputType="InputType.Password" Class="mb-3" />
+            <MudTextField @bind-Value="_model.FirstName" Label="نام" Class="mb-3" />
+            <MudTextField @bind-Value="_model.LastName" Label="نام خانوادگی" Class="mb-3" />
+            <MudTextField @bind-Value="_model.Email" Label="ایمیل (اختیاری)" Class="mb-3" />
+            <MudTextField @bind-Value="_model.PersonnelCode" Label="کد پرسنلی (اختیاری)" Class="mb-3" />
+
+            @* ⚠️ رفع خطای این گفتگو («cannot convert IEnumerable<Guid> to
+               IReadOnlyCollection<Guid>»): تایپ فیلد _selectedRoleIds باید
+               دقیقاً IReadOnlyCollection<Guid> باشد، نه IEnumerable<Guid> —
+               این الزام دقیق کامپوننت MudSelect در حالت MultiSelection است. *@
+            <MudSelect T="Guid" Label="نقش‌ها" MultiSelection="true"
+                       @bind-SelectedValues="_selectedRoleIds" Class="mb-3">
+                @foreach (var role in AvailableRoles)
+                {
+                    <MudSelectItem T="Guid" Value="role.Id">@role.Name</MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (!string.IsNullOrWhiteSpace(_errorMessage))
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-3">@_errorMessage</MudAlert>
+            }
+        </EditForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">انصراف</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="HandleSubmitAsync" Disabled="_isSubmitting">
+            @(_isSubmitting ? "در حال ثبت..." : "ثبت کاربر")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public List<RoleOptionResponse> AvailableRoles { get; set; } = [];
+
+    private readonly CreateUserFormModel _model = new();
+
+    // ⚠️ نوع دقیق طبق رفع خطای بالا — IReadOnlyCollection<Guid>، نه
+    // IEnumerable<Guid>. مقدار اولیه [] (Array خالی) خودش این Interface را
+    // پیاده‌سازی می‌کند، پس نیازی به Cast دستی نیست.
+    private IReadOnlyCollection<Guid> _selectedRoleIds = [];
+
+    private string? _errorMessage;
+    private bool _isSubmitting;
+
+    private sealed class CreateUserFormModel
+    {
+        [Required(ErrorMessage = "نام کاربری الزامی است.")]
+        public string Username { get; set; } = "";
+
+        [Required(ErrorMessage = "رمز عبور الزامی است.")]
+        [MinLength(8, ErrorMessage = "رمز عبور باید حداقل ۸ کاراکتر باشد.")]
+        public string Password { get; set; } = "";
+
+        [Required(ErrorMessage = "نام الزامی است.")]
+        public string FirstName { get; set; } = "";
+
+        [Required(ErrorMessage = "نام خانوادگی الزامی است.")]
+        public string LastName { get; set; } = "";
+
+        public string? Email { get; set; }
+        public string? PersonnelCode { get; set; }
+    }
+
+    private async Task HandleSubmitAsync()
+    {
+        // چرا این چک دستی اینجا لازم است (علاوه بر DataAnnotationsValidator
+        // فرم): طبق CreateUserValidator سمت سرور که RoleIds را NotEmpty
+        // می‌خواهد — یک قانون بیزینسی که DataAnnotations ساده (متصل فقط به
+        // فیلدهای متنی خود Model) به‌طور طبیعی پوشش نمی‌دهد، چون
+        // _selectedRoleIds یک فیلد جدا از _model است.
+        if (_selectedRoleIds.Count == 0)
+        {
+            _errorMessage = "حداقل یک نقش باید انتخاب شود.";
+            return;
+        }
+
+        _isSubmitting = true;
+        _errorMessage = null;
+
+        try
+        {
+            var request = new CreateUserRequest(
+                _model.Username, _model.Password, _model.FirstName, _model.LastName,
+                _model.Email, _model.PersonnelCode, _selectedRoleIds.ToList());
+
+            var result = await UserService.CreateUserAsync(request);
+
+            if (result.IsSuccess)
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+            else
+            {
+                _errorMessage = result.ErrorMessage;
+            }
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

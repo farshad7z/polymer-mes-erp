@@ -1,0 +1,38 @@
+﻿<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+@* چرا dir="rtl" اضافه شد (پاسخ مستقیم به درخواست فارسی‌سازی): بدون این
+   ویژگی، مرورگر متن فارسی را نمایش می‌دهد ولی جهت کلی چیدمان (منو، دکمه‌ها،
+   Padding) همچنان چپ‌به‌راست می‌ماند — که در کنار متن فارسی، ظاهری ناهماهنگ
+   و غیرحرفه‌ای می‌سازد. این ویژگی به کل صفحه (و از طریق آن، به تمام
+   کامپوننت‌های MudBlazor که از این جهت پیروی می‌کنند) می‌گوید چیدمان باید
+   از راست به چپ باشد. *@
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <ResourcePreloader />
+    <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="stylesheet" href="@Assets["Erp.Web.styles.css"]" />
+    <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
+
+    @* چرا فونت Vazirmatn اضافه شد: فونت‌های پیش‌فرض مرورگر (مثل Segoe UI)
+       برای حروف فارسی طراحی نشده‌اند و ظاهر ضعیفی دارند؛ Vazirmatn یک فونت
+       متن‌باز و استاندارد صنعتی برای فارسی است. *@
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <ImportMap />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <HeadOutlet />
+</head>
+
+<body>
+    <Routes />
+    <ReconnectModal />
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,23 @@
+﻿@using Erp.Web.Components.Pages
+@using Microsoft.AspNetCore.Components.Authorization
+
+<CascadingAuthenticationState>
+    <Router AppAssembly="typeof(Program).Assembly" AdditionalAssemblies="new[] { typeof(Client._Imports).Assembly }" NotFoundPage="typeof(Pages.NotFound)">
+        <Found Context="routeData">
+            @* چرا AuthorizeRouteView (نه RouteView ساده): این کامپوننت است
+               که واقعاً تصمیم می‌گیرد آیا کاربر اجازه‌ی دیدن این صفحه را
+               دارد — بدون آن، ویژگی [Authorize] بالای UserManagement.razor
+               و بقیه صفحات هیچ اثری نداشت (فقط یک Attribute بدون خواننده بود). *@
+            <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+                <NotAuthorized>
+                    @* چرا کاربر مستقیم به Login هدایت می‌شود (نه فقط یک پیام
+                       «دسترسی ندارید»): تجربه کاربری بهتر — اگر دلیل عدم
+                       دسترسی این است که اصلاً لاگین نکرده (رایج‌ترین حالت)،
+                       باید مستقیم به جایی برود که بتواند این مشکل را حل کند. *@
+                    <RedirectToLogin />
+                </NotAuthorized>
+            </AuthorizeRouteView>
+            <FocusOnNavigate RouteData="routeData" Selector="h1" />
+        </Found>
+    </Router>
+</CascadingAuthenticationState>

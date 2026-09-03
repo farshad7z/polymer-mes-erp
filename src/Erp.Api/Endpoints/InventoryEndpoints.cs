@@ -1,0 +1,386 @@
+﻿using Erp.Application.Features.Inventory.ProductCategories.CreateProductCategory;
+using Erp.Application.Features.Inventory.ProductCategories.GetCategoryList; // ← اضافه شد
+using Erp.Application.Features.Inventory.Products.CreateProduct;
+using Erp.Application.Features.Inventory.Products.GetProductList;
+using Erp.Application.Features.Inventory.Stock.AdjustStock;
+using Erp.Application.Features.Inventory.Stock.GetStockLevel;
+using Erp.Application.Features.Inventory.Stock.TransferStock;
+using Erp.Application.Features.Inventory.UnitsOfMeasure.CreateUnitOfMeasure;
+using Erp.Application.Features.Inventory.UnitsOfMeasure.GetUnitOfMeasureList; // ← اضافه شد
+using Erp.Application.Features.Inventory.Warehouses.CreateWarehouse;
+using Erp.Application.Features.Inventory.Warehouses.GetWarehouseList;
+using Erp.Domain.Entities.Inventory;
+using Erp.Shared.Constants;
+using Erp.Shared.Contracts.Common;
+using MediatR;
+
+// ================================================================
+// Alias برای رفع ابهام بین Application Responses و Contracts Responses
+// ================================================================
+using Contract = Erp.Shared.Contracts.Inventory;
+
+namespace Erp.Api.Endpoints;
+
+/// <summary>
+/// مجموعه اندپوینت‌های ماژول انبار (Inventory) — طبق سند ۳ (ماژول انبار و موجودی).
+/// </summary>
+/// <remarks>
+/// <para><b>معماری لایهٔ نازک (Thin Layer):</b></para>
+/// این کلاس صرفاً مسئول <b>مسیریابی (Routing)</b> و <b>نگاشت درخواست/پاسخ</b> است.
+/// هیچ منطق کسب‌وکاری در این لایه پیاده‌سازی نشده است. تمام عملیات‌ها از طریق
+/// <see cref="ISender"/> به <c>Command</c>/<c>Query</c>های مربوطه در لایهٔ
+/// <see cref="Erp.Application"/> ارسال شده و نتیجهٔ حاصل از <see cref="Result"/>
+/// یا <see cref="Result{T}"/> به کد وضعیت HTTP مناسب نگاشت می‌شود.
+/// <para/>
+/// <b>ساختار گروه‌بندی:</b>
+/// تمام اندپوینت‌ها زیر یک گروه اصلی <c>/api/v1/inventory</c> قرار گرفته‌اند.
+/// زیرمسیرهای جدا (مانند <c>/products</c>، <c>/warehouses</c>، <c>/stock</c>)
+/// تفکیک منطقی را بدون نیاز به چند فایل Endpoint جدا فراهم می‌کنند.
+/// <para/>
+/// <b>رفع ابهام (Ambiguity Resolution):</b>
+/// در این فایل از <c>Contract</c> به‌عنوان alias برای <see cref="Erp.Shared.Contracts.Inventory"/>
+/// استفاده شده است تا از تداخل نام‌ها با <c>Response</c>های مشابه در لایهٔ
+/// <see cref="Erp.Application"/> جلوگیری شود.
+/// <para/>
+/// <b>مجوزها (Authorization) - مطابق با سند ۳، بخش ۸.۲ و ۸.۳:</b>
+/// تمام اندپوینت‌ها با مجوزهای گرانولار (جزئی) محافظت شده‌اند تا ماتریس دسترسی
+/// نقش‌های مختلف (Clerk, Operator, Manager, Admin) به‌درستی پیاده‌سازی شود.
+/// </remarks>
+public static class InventoryEndpoints
+{
+    /// <summary>
+    /// ثبت تمام اندپوینت‌های ماژول انبار در مسیریاب (Router).
+    /// </summary>
+    /// <param name="app">نمونهٔ <see cref="IEndpointRouteBuilder"/> برای افزودن مسیرها</param>
+    public static void MapInventoryEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/v1/inventory")
+                       .WithTags("Inventory");
+
+        MapUnitOfMeasureEndpoints(group);
+        MapProductCategoryEndpoints(group);
+        MapWarehouseEndpoints(group);
+        MapProductEndpoints(group);
+        MapStockEndpoints(group);
+    }
+
+    #region واحدهای اندازه‌گیری (Units of Measure)
+
+    /// <summary>
+    /// ثبت اندپوینت‌های مربوط به واحدهای اندازه‌گیری.
+    /// </summary>
+    private static void MapUnitOfMeasureEndpoints(IEndpointRouteBuilder group)
+    {
+        // ================================================================
+        // ایجاد واحد اندازه‌گیری (POST)
+        // ================================================================
+        group.MapPost("/units-of-measure", async (
+            Contract.CreateUnitOfMeasureRequest request,
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            // ================================================================
+            // تبدیل رشته به Enum در مرز Endpoint (تصمیم معماری)
+            // ================================================================
+            if (!Enum.TryParse<UnitType>(request.UnitType, ignoreCase: true, out var unitType))
+                return Results.BadRequest(new ErrorResponse(
+                    "INVALID_UNIT_TYPE",
+                    "نوع واحد نامعتبر است. مقادیر معتبر: Weight, Volume, Count, Length"));
+
+            var command = new CreateUnitOfMeasureCommand(request.Name, request.Symbol, unitType);
+            var result = await sender.Send(command, ct);
+
+            if (!result.IsSuccess)
+                return Results.BadRequest(new ErrorResponse(
+                    "UOM_CREATE_FAILED",
+                    result.ErrorMessage!));
+
+            var response = new Contract.CreateUnitOfMeasureResponse(result.Value!.Id, result.Value.Name);
+            return Results.Created($"/api/v1/inventory/units-of-measure/{response.Id}", response);
+        })
+        .RequireAuthorization(Permissions.Inventory.UnitOfMeasure_Manage)
+        .WithName("CreateUnitOfMeasure")
+        .WithSummary("ایجاد واحد اندازه‌گیری")
+        .WithDescription("یک واحد اندازه‌گیری جدید (اختصاصی شرکت) ایجاد می‌کند.");
+
+        // ================================================================
+        // دریافت لیست واحدهای اندازه‌گیری (GET) — داده‌ی مرجع کم‌حساسیت
+        // ================================================================
+        // ⚠️ چرا فقط RequireAuthorization() ساده (بدون Permission خاص):
+        // طبق تصمیم این گفتگو (بخش سناریو بالا) — سند ۳ برای این Entity
+        // هیچ Permission جدای «.View» تعریف نکرده؛ این یک داده‌ی مرجع
+        // کم‌حساسیت است که هر کاربر لاگین‌شده (مثلاً برای پر کردن Dropdown
+        // فرم ساخت کالا) باید ببیندش.
+        // ================================================================
+        group.MapGet("/units-of-measure", async (
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var result = await sender.Send(new GetUnitOfMeasureListQuery(), ct);
+            return Results.Ok(result.Value);
+        })
+        .RequireAuthorization() // فقط احراز هویت، بدون Permission خاص
+        .WithName("GetUnitOfMeasureList")
+        .WithSummary("دریافت لیست واحدهای اندازه‌گیری")
+        .WithDescription("لیست واحدهای اندازه‌گیری (سراسری + اختصاصی شرکت جاری) را بازمی‌گرداند.");
+    }
+
+    #endregion
+
+    #region دسته‌بندی کالاها (Product Categories)
+
+    /// <summary>
+    /// ثبت اندپوینت‌های مربوط به دسته‌بندی کالاها.
+    /// </summary>
+    private static void MapProductCategoryEndpoints(IEndpointRouteBuilder group)
+    {
+        // ================================================================
+        // ایجاد دسته‌بندی کالا (POST)
+        // ================================================================
+        group.MapPost("/categories", async (
+            Contract.CreateProductCategoryRequest request,
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var command = new CreateProductCategoryCommand(request.Name, request.ParentCategoryId);
+            var result = await sender.Send(command, ct);
+
+            if (!result.IsSuccess)
+                return Results.BadRequest(new ErrorResponse(
+                    "CATEGORY_CREATE_FAILED",
+                    result.ErrorMessage!));
+
+            var response = new Contract.CreateProductCategoryResponse(result.Value!.Id, result.Value.Name);
+            return Results.Created($"/api/v1/inventory/categories/{response.Id}", response);
+        })
+        .RequireAuthorization(Permissions.Inventory.Category_Manage)
+        .WithName("CreateProductCategory")
+        .WithSummary("ایجاد دسته‌بندی کالا")
+        .WithDescription("یک دسته‌بندی جدید در ساختار درختی کالاها ایجاد می‌کند.");
+
+        // ================================================================
+        // دریافت لیست دسته‌بندی‌های کالا (GET) — داده‌ی مرجع کم‌حساسیت
+        // ================================================================
+        // ⚠️ چرا فقط RequireAuthorization() ساده (بدون Permission خاص):
+        // طبق تصمیم این گفتگو (بخش سناریو بالا) — سند ۳ برای این Entity
+        // هیچ Permission جدای «.View» تعریف نکرده؛ این یک داده‌ی مرجع
+        // کم‌حساسیت است که هر کاربر لاگین‌شده (مثلاً برای پر کردن Dropdown
+        // فرم ساخت کالا) باید ببیندش.
+        // ================================================================
+        group.MapGet("/categories", async (
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var result = await sender.Send(new GetCategoryListQuery(), ct);
+            return Results.Ok(result.Value);
+        })
+        .RequireAuthorization() // فقط احراز هویت، بدون Permission خاص
+        .WithName("GetCategoryList")
+        .WithSummary("دریافت لیست دسته‌بندی‌های کالا")
+        .WithDescription("لیست تمام دسته‌بندی‌های کالاهای شرکت جاری را بازمی‌گرداند.");
+    }
+
+    #endregion
+
+    #region انبارها (Warehouses)
+
+    /// <summary>
+    /// ثبت اندپوینت‌های مربوط به انبارها.
+    /// </summary>
+    private static void MapWarehouseEndpoints(IEndpointRouteBuilder group)
+    {
+        // ================================================================
+        // ایجاد انبار جدید (POST)
+        // ================================================================
+        group.MapPost("/warehouses", async (
+            Contract.CreateWarehouseRequest request,
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var command = new CreateWarehouseCommand(
+                request.Name,
+                request.Code,
+                request.Address,
+                request.IsDefault);
+
+            var result = await sender.Send(command, ct);
+
+            if (!result.IsSuccess)
+                return Results.BadRequest(new ErrorResponse(
+                    "WAREHOUSE_CREATE_FAILED",
+                    result.ErrorMessage!));
+
+            var response = new Contract.CreateWarehouseResponse(result.Value!.Id, result.Value.Name);
+            return Results.Created($"/api/v1/inventory/warehouses/{response.Id}", response);
+        })
+        .RequireAuthorization(Permissions.Inventory.Warehouse_Create)
+        .WithName("CreateWarehouse")
+        .WithSummary("ایجاد انبار جدید")
+        .WithDescription("یک انبار جدید با کد یکتا در سطح شرکت ایجاد می‌کند.");
+
+        // ================================================================
+        // دریافت لیست انبارهای مجاز (GET)
+        // ================================================================
+        group.MapGet("/warehouses", async (
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var result = await sender.Send(new GetWarehouseListQuery(), ct);
+            return Results.Ok(result.Value);
+        })
+        .RequireAuthorization(Permissions.Inventory.Warehouse_View)
+        .WithName("GetWarehouseList")
+        .WithSummary("دریافت لیست انبارهای مجاز")
+        .WithDescription("لیست انبارهایی که کاربر جاری به آن‌ها دسترسی دارد را بازمی‌گرداند.");
+    }
+
+    #endregion
+
+    #region کالاها (Products)
+
+    /// <summary>
+    /// ثبت اندپوینت‌های مربوط به کالاها.
+    /// </summary>
+    private static void MapProductEndpoints(IEndpointRouteBuilder group)
+    {
+        // ================================================================
+        // ایجاد کالای جدید (POST)
+        // ================================================================
+        group.MapPost("/products", async (
+            Contract.CreateProductRequest request,
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var command = new CreateProductCommand(
+                request.Sku,
+                request.Name,
+                request.Description,
+                request.Barcode,
+                request.CategoryId,
+                request.BaseUnitOfMeasureId,
+                request.CostPriceAmount,
+                request.CurrencyCode,
+                request.MinimumStockLevel);
+
+            var result = await sender.Send(command, ct);
+
+            if (!result.IsSuccess)
+                return Results.BadRequest(new ErrorResponse(
+                    "PRODUCT_CREATE_FAILED",
+                    result.ErrorMessage!));
+
+            var response = new Contract.CreateProductResponse(result.Value!.Id, result.Value.Sku, result.Value.Name);
+            return Results.Created($"/api/v1/inventory/products/{response.Id}", response);
+        })
+        .RequireAuthorization(Permissions.Inventory.Product_Create)
+        .WithName("CreateProduct")
+        .WithSummary("ایجاد کالای جدید")
+        .WithDescription("یک کالای جدید با SKU یکتا و اطلاعات کامل ایجاد می‌کند.");
+
+        // ================================================================
+        // دریافت لیست کالاها (GET)
+        // ================================================================
+        group.MapGet("/products", async (
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var result = await sender.Send(new GetProductListQuery(), ct);
+            return Results.Ok(result.Value);
+        })
+        .RequireAuthorization(Permissions.Inventory.Product_View)
+        .WithName("GetProductList")
+        .WithSummary("دریافت لیست کالاها")
+        .WithDescription("لیست تمام کالاهای شرکت جاری را با اطلاعات پایه بازمی‌گرداند.");
+    }
+
+    #endregion
+
+    #region تراکنش‌های موجودی (Stock Transactions)
+
+    /// <summary>
+    /// ثبت اندپوینت‌های مربوط به تراکنش‌های موجودی.
+    /// </summary>
+    private static void MapStockEndpoints(IEndpointRouteBuilder group)
+    {
+        // ================================================================
+        // تنظیم دستی موجودی (Adjust Stock) - POST
+        // ================================================================
+        group.MapPost("/stock/adjust", async (
+            Contract.AdjustStockRequest request,
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var command = new AdjustStockCommand(
+                request.ProductId,
+                request.WarehouseId,
+                request.StorageLocationId,
+                request.Quantity,
+                request.IsIncrease,
+                request.Note);
+
+            var result = await sender.Send(command, ct);
+
+            return result.IsSuccess
+                ? Results.NoContent()
+                : Results.BadRequest(new ErrorResponse(
+                    "STOCK_ADJUST_FAILED",
+                    result.ErrorMessage!));
+        })
+        .RequireAuthorization(Permissions.Inventory.Stock_Adjust)
+        .WithName("AdjustStock")
+        .WithSummary("تنظیم دستی موجودی")
+        .WithDescription("موجودی یک کالا را در یک انبار مشخص افزایش یا کاهش می‌دهد.");
+
+        // ================================================================
+        // انتقال موجودی بین انبارها (Transfer Stock) - POST
+        // ================================================================
+        group.MapPost("/stock/transfer", async (
+            Contract.TransferStockRequest request,
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var command = new TransferStockCommand(
+                request.ProductId,
+                request.SourceWarehouseId,
+                request.DestinationWarehouseId,
+                request.Quantity,
+                request.Note);
+
+            var result = await sender.Send(command, ct);
+
+            return result.IsSuccess
+                ? Results.NoContent()
+                : Results.BadRequest(new ErrorResponse(
+                    "STOCK_TRANSFER_FAILED",
+                    result.ErrorMessage!));
+        })
+        .RequireAuthorization(Permissions.Inventory.Stock_Transfer)
+        .WithName("TransferStock")
+        .WithSummary("انتقال موجودی بین انبارها")
+        .WithDescription("موجودی یک کالا را از یک انبار به انبار دیگر منتقل می‌کند.");
+
+        // ================================================================
+        // دریافت موجودی لحظه‌ای (Get Stock Level) - GET
+        // ================================================================
+        group.MapGet("/stock/level", async (
+            Guid productId,
+            Guid warehouseId,
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var result = await sender.Send(new GetStockLevelQuery(productId, warehouseId), ct);
+
+            return result.IsSuccess
+                ? Results.Ok(new { Quantity = result.Value })
+                : Results.BadRequest(new ErrorResponse(
+                    "STOCK_LEVEL_FAILED",
+                    result.ErrorMessage!));
+        })
+        .RequireAuthorization(Permissions.Inventory.Stock_View)
+        .WithName("GetStockLevel")
+        .WithSummary("دریافت موجودی لحظه‌ای")
+        .WithDescription("موجودی فعلی یک کالا را در یک انبار مشخص بازمی‌گرداند.");
+    }
+
+    #endregion
+}

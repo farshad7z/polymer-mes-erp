@@ -1,0 +1,383 @@
+﻿@* ============================================================
+    دیالوگ (Dialog) ایجاد کالای جدید — نسخه‌ی نهایی با MudSelect واقعی
+    ============================================================
+    این کامپوننت در پاسخ به کلیک روی دکمه‌ی «کالای جدید» در صفحه‌ی
+    مدیریت کالاها (Products.razor) نمایش داده می‌شود.
+    ============================================================
+
+    📌 نکته‌ی معماری:
+    برخلاف نسخه‌ی قبلی (که از ورودی متنی Guid استفاده می‌کرد)، این نسخه
+    از MudSelect با لیست واقعی دسته‌بندی‌ها و واحدهای اندازه‌گیری استفاده
+    می‌کند که از سرور (با GetCategoriesAsync و GetUnitsOfMeasureAsync)
+    دریافت می‌شوند. این کار تجربه‌ی کاربری را به‌طور قابل‌توجهی بهبود
+    می‌بخشد و از خطاهای انسانی در وارد کردن Guid جلوگیری می‌کند.
+    ============================================================ *@
+
+@* ============================================================
+    تزریق وابستگی‌ها (Dependency Injection)
+    ============================================================ *@
+@inject IInventoryService InventoryService
+
+<MudDialog>
+    <DialogContent>
+        <!-- ============================================================
+             نمایش بارگذاری (Loading State)
+             ============================================================ -->
+        @if (_categories is null || _units is null)
+        {
+            <MudProgressCircular Indeterminate="true" Class="mx-auto" />
+        }
+        else
+        {
+            <!-- ============================================================
+                 فرم ایجاد کالا (EditForm با اعتبارسنجی DataAnnotations)
+                 ============================================================ -->
+            <EditForm Model="_model" OnValidSubmit="HandleSubmitAsync">
+                <DataAnnotationsValidator />
+
+                <!-- ============================================================
+                     فیلدهای فرم (Form Fields)
+                     ============================================================ -->
+                <!-- کد کالا (SKU) — اجباری، یکتا در سطح شرکت -->
+                <MudTextField @bind-Value="_model.Sku" Label="کد کالا (SKU)" Class="mb-3" />
+
+                <!-- نام کالا — اجباری -->
+                <MudTextField @bind-Value="_model.Name" Label="نام کالا" Class="mb-3" />
+
+                <!-- توضیحات — اختیاری -->
+                <MudTextField @bind-Value="_model.Description" Label="توضیحات (اختیاری)" Lines="2" Class="mb-3" />
+
+                <!-- ============================================================
+                     انتخاب دسته‌بندی (MudSelect با لیست واقعی)
+                     ============================================================
+                     ⚠️ در نسخه‌ی قبلی این فیلد یک MudTextField (ورودی متن Guid) بود.
+                     اکنون با MudSelect و لیست واقعی از سرور جایگزین شده است.
+                     ============================================================ -->
+                <MudSelect T="Guid" @bind-Value="_selectedCategoryId" Label="دسته‌بندی" Class="mb-3">
+                    @foreach (var category in _categories)
+                    {
+                        <MudSelectItem T="Guid" Value="category.Id">@category.Name</MudSelectItem>
+                    }
+                </MudSelect>
+
+                <!-- ============================================================
+                     انتخاب واحد پایه (MudSelect با لیست واقعی)
+                     ============================================================
+                     ⚠️ در نسخه‌ی قبلی این فیلد یک MudTextField (ورودی متن Guid) بود.
+                     اکنون با MudSelect و لیست واقعی از سرور جایگزین شده است.
+                     ============================================================ -->
+                <MudSelect T="Guid" @bind-Value="_selectedUnitId" Label="واحد پایه" Class="mb-3">
+                    @foreach (var unit in _units)
+                    {
+                        <MudSelectItem T="Guid" Value="unit.Id">@unit.Name (@unit.Symbol)</MudSelectItem>
+                    }
+                </MudSelect>
+
+                <!-- قیمت خرید — عدد اعشاری (مثبت) -->
+                <MudTextField @bind-Value="_model.CostPriceAmount" Label="قیمت خرید" InputType="InputType.Number" Class="mb-3" />
+
+                <!-- کد ارز — مطابق با ISO 4217 (مثلاً IRR, USD, EUR) -->
+                <MudTextField @bind-Value="_model.CurrencyCode" Label="کد ارز (مثلاً IRR)" Class="mb-3" />
+
+                <!-- حداقل موجودی — عدد اعشاری (بزرگ‌تر یا مساوی صفر) -->
+                <MudTextField @bind-Value="_model.MinimumStockLevel" Label="حداقل موجودی" InputType="InputType.Number" Class="mb-3" />
+
+                <!-- نمایش پیام خطا (در صورت وجود) -->
+                @if (!string.IsNullOrWhiteSpace(_errorMessage))
+                {
+                    <MudAlert Severity="Severity.Error" Class="mb-3">@_errorMessage</MudAlert>
+                }
+            </EditForm>
+        }
+    </DialogContent>
+
+    <!-- ============================================================
+       دکمه‌های پایین Dialog (Dialog Actions)
+       ============================================================ -->
+    <DialogActions>
+        <!-- دکمه‌ی انصراف — بستن Dialog بدون ذخیره -->
+        <MudButton OnClick="Cancel">انصراف</MudButton>
+
+        <!-- دکمه‌ی ثبت کالا — ارسال فرم و ایجاد کالای جدید -->
+        <!-- در حالت بارگذاری (categories null) غیرفعال می‌شود -->
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="HandleSubmitAsync" Disabled="_isSubmitting || _categories is null">
+            @(_isSubmitting ? "در حال ثبت..." : "ثبت کالا")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    // ================================================================
+    // پارامترهای آبشاری (Cascading Parameters)
+    // ================================================================
+
+    /// <summary>
+    /// نمونهٔ Dialog جاری — برای بستن و بازگرداندن نتیجه استفاده می‌شود.
+    /// </summary>
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    // ================================================================
+    // متغیرهای سطح Dialog (Dialog Variables)
+    // ================================================================
+
+    /// <summary>
+    /// مدل فرم (Model) برای اعتبارسنجی و نگهداری داده‌های ورودی.
+    /// </summary>
+    private readonly CreateProductFormModel _model = new();
+
+    /// <summary>
+    /// لیست دسته‌بندی‌های کالا (بارگذاری‌شده از سرور).
+    /// </summary>
+    /// <remarks>
+    /// مقدار <c>null</c> به معنی «در حال بارگذاری» است.
+    /// لیست خالی ([]) به معنی «هیچ دسته‌بندی‌ای وجود ندارد».
+    /// </remarks>
+    private List<CategoryOptionResponse>? _categories;
+
+    /// <summary>
+    /// لیست واحدهای اندازه‌گیری (بارگذاری‌شده از سرور).
+    /// </summary>
+    /// <remarks>
+    /// مقدار <c>null</c> به معنی «در حال بارگذاری» است.
+    /// لیست خالی ([]) به معنی «هیچ واحدی وجود ندارد».
+    /// </remarks>
+    private List<UnitOfMeasureOptionResponse>? _units;
+
+    /// <summary>
+    /// شناسهٔ دسته‌بندی انتخاب‌شده در Dropdown.
+    /// </summary>
+    private Guid _selectedCategoryId;
+
+    /// <summary>
+    /// شناسهٔ واحد پایه انتخاب‌شده در Dropdown.
+    /// </summary>
+    private Guid _selectedUnitId;
+
+    /// <summary>
+    /// پیام خطا برای نمایش به کاربر (در صورت بروز خطا).
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// وضعیت در حال ارسال — برای غیرفعال‌سازی دکمه‌ی ثبت و جلوگیری از ارسال مجدد.
+    /// </summary>
+    private bool _isSubmitting;
+
+    // ================================================================
+    // چرخه‌ی حیات کامپوننت (Component Lifecycle)
+    // ================================================================
+
+    /// <summary>
+    /// بارگذاری اولیهٔ Dialog — دریافت لیست دسته‌بندی‌ها و واحدهای اندازه‌گیری.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریو:</b></para>
+    /// کاربر روی دکمهٔ «کالای جدید» کلیک می‌کند و Dialog باز می‌شود.
+    /// سیستم به‌طور خودکار لیست دسته‌بندی‌ها و واحدها را از سرور بارگذاری می‌کند.
+    /// <para/>
+    /// <b>جریان اجرا:</b>
+    /// <list type="number">
+    /// <item>Dialog Render می‌شود و <see cref="MudProgressCircular"/> (چرخ‌اندازه) نمایش داده می‌شود.</item>
+    /// <item>هر دو درخواست (دسته‌بندی‌ها و واحدها) به‌صورت <b>موازی</b> با <see cref="Task.WhenAll"/> ارسال می‌شوند.</item>
+    /// <item>پس از دریافت داده‌ها، فرم نمایش داده می‌شود.</item>
+    /// <item>اولین آیتم در هر لیست به‌عنوان انتخاب‌شده (پیش‌فرض) تنظیم می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>چرا <see cref="Task.WhenAll"/> استفاده شده است؟</b>
+    /// این دو درخواست کاملاً مستقل از هم هستند؛ اجرای موازی نصف زمان انتظار
+    /// کاربر برای باز شدن کامل Dialog را کاهش می‌دهد.
+    /// <para/>
+    /// <b>Edge Cases:</b>
+    /// <list type="bullet">
+    /// <item>اگر یکی از درخواست‌ها با خطا مواجه شود، لیست مربوطه خالی ([]) در نظر گرفته می‌شود.</item>
+    /// <item>اگر هیچ دسته‌بندی یا واحدی وجود نداشته باشد، Dropdownها خالی خواهند بود.</item>
+    /// <item>اگر لیست خالی باشد، <c>_selectedCategoryId</c> و <c>_selectedUnitId</c>
+    /// مقدار <see cref="Guid.Empty"/> خواهند داشت و اعتبارسنجی فرم آن را رد می‌کند.</item>
+    /// </list>
+    /// </remarks>
+    protected override async Task OnInitializedAsync()
+    {
+        // ================================================================
+        // بارگذاری موازی (Parallel Loading) با Task.WhenAll
+        // ================================================================
+        // این دو درخواست مستقل هستند و می‌توانند هم‌زمان اجرا شوند.
+        // این کار باعث کاهش زمان بارگذاری Dialog می‌شود.
+        // ================================================================
+        var categoriesTask = InventoryService.GetCategoriesAsync();
+        var unitsTask = InventoryService.GetUnitsOfMeasureAsync();
+        await Task.WhenAll(categoriesTask, unitsTask);
+
+        // دریافت نتایج پس از اتمام هر دو درخواست
+        var categoriesResult = await categoriesTask;
+        var unitsResult = await unitsTask;
+
+        // در صورت موفقیت، لیست را ذخیره کن؛ در غیر این صورت، لیست خالی
+        _categories = categoriesResult.IsSuccess ? categoriesResult.Value : [];
+        _units = unitsResult.IsSuccess ? unitsResult.Value : [];
+
+        // ================================================================
+        // انتخاب اولین آیتم در لیست‌ها (پیش‌فرض)
+        // ================================================================
+        // اگر حداقل یک دسته‌بندی وجود دارد، اولین آن را به‌عنوان انتخاب‌شده تنظیم کن.
+        // این کار باعث می‌شود کاربر بدون نیاز به انتخاب دستی، فرم را با یک
+        // مقدار پیش‌فرض معتبر ببیند و تجربه‌ی کاربری بهبود یابد.
+        // ================================================================
+        if (_categories is { Count: > 0 })
+            _selectedCategoryId = _categories[0].Id;
+
+        if (_units is { Count: > 0 })
+            _selectedUnitId = _units[0].Id;
+    }
+
+    // ================================================================
+    // مدل فرم (Form Model) با اعتبارسنجی DataAnnotations
+    // ================================================================
+
+    /// <summary>
+    /// مدل داده‌ای برای فرم ایجاد کالا — شامل اعتبارسنجی‌های اولیه.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>اعتبارسنجی‌های اعمال‌شده (سمت کلاینت):</b></para>
+    /// <list type="bullet">
+    /// <item><b>Sku:</b> اجباری (Required) — نمی‌تواند خالی باشد.</item>
+    /// <item><b>Name:</b> اجباری (Required) — نمی‌تواند خالی باشد.</item>
+    /// <item><b>CurrencyCode:</b> اجباری و دقیقاً ۳ کاراکتر (مطابق با ISO 4217).</item>
+    /// <item><b>CostPriceAmount:</b> عدد اعشاری (مقدار پیش‌فرض ۰).</item>
+    /// <item><b>MinimumStockLevel:</b> عدد اعشاری (مقدار پیش‌فرض ۰).</item>
+    /// </list>
+    /// <para/>
+    /// <b>اعتبارسنجی‌های پیشرفته (سمت سرور - در Backend):</b>
+    /// <list type="bullet">
+    /// <item>یکتایی SKU در سطح Tenant</item>
+    /// <item>وجود CategoryId در دیتابیس</item>
+    /// <item>وجود BaseUnitOfMeasureId در دیتابیس</item>
+    /// <item>عدم منفی بودن MinimumStockLevel</item>
+    /// <item>عدم منفی بودن CostPriceAmount</item>
+    /// </list>
+    /// </remarks>
+    private sealed class CreateProductFormModel
+    {
+        [Required(ErrorMessage = "کد کالا الزامی است.")]
+        public string Sku { get; set; } = "";
+
+        [Required(ErrorMessage = "نام کالا الزامی است.")]
+        public string Name { get; set; } = "";
+
+        public string? Description { get; set; }
+
+        [Required(ErrorMessage = "کد ارز الزامی است.")]
+        [StringLength(3, MinimumLength = 3, ErrorMessage = "کد ارز باید دقیقاً ۳ حرف باشد.")]
+        public string CurrencyCode { get; set; } = "IRR";
+
+        public decimal CostPriceAmount { get; set; }
+        public decimal MinimumStockLevel { get; set; }
+    }
+
+    // ================================================================
+    // متدهای Business (Business Logic Methods)
+    // ================================================================
+
+    /// <summary>
+    /// ارسال فرم و ایجاد کالای جدید در سیستم.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریوی موفق:</b></para>
+    /// <list type="number">
+    /// <item>اعتبارسنجی‌های سمت کلاینت (DataAnnotations) عبور می‌کنند.</item>
+    /// <item>شناسه‌های CategoryId و UnitId انتخاب‌شده (غیر خالی) هستند.</item>
+    /// <item>درخواست <see cref="CreateProductRequest"/> به سرور ارسال می‌شود.</item>
+    /// <item>سرور کالا را ایجاد کرده و پاسخ موفقیت‌آمیز برمی‌گرداند.</item>
+    /// <item>Dialog با <see cref="DialogResult.Ok"/> بسته می‌شود و صفحه‌ی اصلی لیست را به‌روزرسانی می‌کند.</item>
+    /// </list>
+    /// <para/>
+    /// <b>سناریوی خطا:</b>
+    /// <list type="bullet">
+    /// <item><b>دسته‌بندی یا واحد انتخاب نشده:</b> <c>_selectedCategoryId</c> یا <c>_selectedUnitId</c>
+    /// برابر <see cref="Guid.Empty"/> است. پیام: «انتخاب دسته‌بندی و واحد پایه الزامی است.»</item>
+    /// <item><b>SKU تکراری:</b> کد کالا قبلاً در سیستم ثبت شده است.
+    /// پیام: «کد کالا (SKU) تکراری است.» (از سرور دریافت می‌شود)</item>
+    /// <item><b>دسته‌بندی یا واحد ناموجود:</b> شناسه‌های ارسال‌شده در دیتابیس وجود ندارند.
+    /// پیام: «واحد اندازه‌گیری انتخاب‌شده معتبر نیست.» یا «دسته‌بندی انتخاب‌شده معتبر نیست.»</item>
+    /// <item><b>خطای شبکه:</b> ارتباط با سرور برقرار نیست.
+    /// پیام: «خطای نامشخص در ارتباط با سرور.»</item>
+    /// </list>
+    /// <para/>
+    /// <b>Edge Cases:</b>
+    /// <list type="bullet">
+    /// <item><b>ارسال مجدد (Double Submit):</b> دکمه‌ی ثبت در حین ارسال غیرفعال می‌شود
+    /// (<c>Disabled="_isSubmitting"</c>) تا از ارسال مجدد جلوگیری شود.</item>
+    /// <item><b>مقادیر منفی:</b> MinimumStockLevel و CostPriceAmount در Backend
+    /// بررسی می‌شوند و در صورت منفی بودن، خطا بازگردانده می‌شود.</item>
+    /// <item><b>لیست خالی دسته‌بندی یا واحد:</b> اگر هیچ دسته‌بندی یا واحدی وجود نداشته باشد،
+    /// Dropdownها خالی هستند و کاربر نمی‌تواند فرم را ارسال کند (زیرا انتخاب الزامی است).</item>
+    /// </list>
+    /// </remarks>
+    private async Task HandleSubmitAsync()
+    {
+        // ================================================================
+        // مرحله ۱: اعتبارسنجی انتخاب دسته‌بندی و واحد پایه
+        // ================================================================
+        // ⚠️ اگر کاربر هیچ آیتمی از Dropdown انتخاب نکرده باشد،
+        // مقدار _selectedCategoryId یا _selectedUnitId برابر Guid.Empty است.
+        // ================================================================
+        if (_selectedCategoryId == Guid.Empty || _selectedUnitId == Guid.Empty)
+        {
+            _errorMessage = "انتخاب دسته‌بندی و واحد پایه الزامی است.";
+            return;
+        }
+
+        // ================================================================
+        // مرحله ۲: ارسال درخواست به سرور
+        // ================================================================
+        _isSubmitting = true;
+        _errorMessage = null;
+
+        try
+        {
+            var request = new CreateProductRequest(
+                Sku: _model.Sku,
+                Name: _model.Name,
+                Description: _model.Description,
+                Barcode: null, // در نسخه‌ی فعلی بارکد پشتیبانی نمی‌شود
+                CategoryId: _selectedCategoryId,
+                BaseUnitOfMeasureId: _selectedUnitId,
+                CostPriceAmount: _model.CostPriceAmount,
+                CurrencyCode: _model.CurrencyCode,
+                MinimumStockLevel: _model.MinimumStockLevel);
+
+            var result = await InventoryService.CreateProductAsync(request);
+
+            if (result.IsSuccess)
+            {
+                // در صورت موفقیت، Dialog را با نتیجه‌ی Ok ببند
+                // صفحه‌ی اصلی (Products.razor) این را دریافت کرده و لیست را به‌روزرسانی می‌کند
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+            else
+            {
+                // نمایش پیام خطای دریافتی از سرور
+                _errorMessage = result.ErrorMessage;
+            }
+        }
+        finally
+        {
+            // آزاد کردن وضعیت ارسال (چه موفق و چه ناموفق)
+            _isSubmitting = false;
+        }
+    }
+
+    /// <summary>
+    /// بستن Dialog بدون ذخیره (انصراف).
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریو:</b></para>
+    /// کاربر روی دکمه‌ی «انصراف» کلیک می‌کند یا کلید ESC را فشار می‌دهد.
+    /// Dialog با <see cref="DialogResult.Cancel"/> بسته می‌شود.
+    /// <para/>
+    /// <b>نتیجه:</b>
+    /// صفحه‌ی اصلی (Products.razor) متوجه می‌شود که کاربر عملیات را لغو کرده
+    /// و لیست کالاها را مجدداً بارگذاری نمی‌کند.
+    /// </remarks>
+    private void Cancel() => MudDialog.Cancel();
+}

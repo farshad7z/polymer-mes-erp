@@ -1,0 +1,126 @@
+# ============================
+# .NET Core / .NET 6+ Build Outputs
+# ============================
+bin/
+obj/
+packages/
+*.nupkg
+
+# ============================
+# User-specific files
+# ============================
+*.user
+*.userosscache
+*.suo
+*.sln.docstates
+
+# ============================
+# Environment-specific configs
+# ============================
+appsettings.Development.json
+appsettings.Production.json
+*.Development.json
+*.Production.json
+secrets.json
+
+# ============================
+# IDE Settings
+# ============================
+.vs/
+.vscode/
+.idea/
+*.iml
+
+# ============================
+# Publish output
+# ============================
+/publish/
+/out/
+/artifacts/
+
+# ============================
+# Test results
+# ============================
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+
+# ============================
+# Logs & temp files
+# ============================
+*.log
+*.cache
+*.tmp
+*.temp
+logs/
+log.txt
+
+# ============================
+# OS-specific
+# ============================
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# ============================
+# Docker
+# ============================
+*.pid
+*.pid.lock
+
+# ============================
+# Migrations (optional - if you commit migrations)
+# ============================
+# Migrations/
+# Uncomment above if you DON'T want to commit migrations
+
+# ============================
+# Environment variables
+# ============================
+.env
+.env.*
+!.env.example
+
+# ============================
+# Node modules (if using any JS/TS)
+# ============================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ============================
+# Coverage reports
+# ============================
+coverage/
+*.lcov
+
+# ============================
+# Rider / JetBrains
+# ============================
+_ReSharper.Caches/
+*.DotSettings.user
+
+# ============================
+# Visual Studio Code
+# ============================
+*.code-workspace
+*.vsix
+
+# ============================
+# Database files
+# ============================
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.mdf
+*.ldf
+
+# ============================
+# Backup files
+# ============================
+*.bak
+*.backup
+*~

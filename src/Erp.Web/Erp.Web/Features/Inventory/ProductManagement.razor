@@ -1,0 +1,216 @@
+﻿@page "/inventory/products"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = Permissions.Inventory.Product_View)]
+
+@* ============================================================
+    مجوز موردنیاز: مشاهده کالاها (Product_View)
+    ============================================================
+    این صفحه فقط برای کاربرانی قابل‌دسترس است که مجوز
+    "Inventory.Product.View" را داشته باشند.
+    در غیر این صورت، کاربر با خطای 403 (Forbidden) مواجه می‌شود.
+    ============================================================ *@
+@attribute [Authorize(Policy = "Inventory.Product.View")]
+
+@* ============================================================
+    تزریق وابستگی‌ها (Dependency Injection)
+    ============================================================ *@
+@inject IInventoryService InventoryService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>مدیریت کالاها</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-4">
+    <!-- ============================================================
+         هدر صفحه: عنوان + دکمه‌ی ایجاد کالای جدید
+         ============================================================ -->
+    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-4">
+        <MudText Typo="Typo.h4">مدیریت کالاها</MudText>
+
+        <!-- ============================================================
+             دکمه‌ی «کالای جدید» — فقط برای کاربران با مجوز Product_Create نمایش داده می‌شود
+             ============================================================
+             ⚠️ توجه: این دکمه صرفاً برای کاربران با مجوز Product_Create
+             قابل‌مشاهده است. کاربرانی که فقط مجوز Product_View دارند،
+             نمی‌توانند کالای جدید ایجاد کنند.
+             ============================================================ -->
+        <AuthorizeView Policy="@Permissions.Inventory.Product_Create">
+            <Authorized>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="OpenCreateProductDialogAsync">
+                    کالای جدید
+                </MudButton>
+            </Authorized>
+        </AuthorizeView>
+    </MudStack>
+
+    <!-- ============================================================
+         نمایش بارگذاری (Loading State)
+         ============================================================ -->
+    @if (_products is null)
+    {
+        <MudProgressCircular Indeterminate="true" Class="mx-auto" />
+    }
+    else
+    {
+        <!-- ============================================================
+             جدول لیست کالاها (Products Table)
+             ============================================================
+             - Dense: فشرده‌تر برای نمایش اطلاعات بیشتر در صفحه
+             - Hover: هایلایت ردیف هنگام هاور برای بهبود تجربه‌ی کاربری
+             - Items: داده‌های جدول از _products تأمین می‌شود
+             ============================================================ -->
+        <MudTable Items="_products" Dense="true" Hover="true">
+            <HeaderContent>
+                <MudTh>کد کالا (SKU)</MudTh>
+                <MudTh>نام</MudTh>
+                <MudTh>دسته‌بندی</MudTh>
+                <MudTh>وضعیت</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Sku</MudTd>
+                <MudTd>@context.Name</MudTd>
+                <MudTd>@context.CategoryName</MudTd>
+                <MudTd>
+                    <!-- ============================================================
+                         نمایش وضعیت فعال/غیرفعال با MudChip
+                         ============================================================
+                         - Active: سبز (Success)
+                         - Inactive: پیش‌فرض (Default)
+                         ============================================================ -->
+                    <MudChip T="string" Color="@(context.IsActive ? Color.Success : Color.Default)" Size="Size.Small">
+                        @(context.IsActive ? "فعال" : "غیرفعال")
+                    </MudChip>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudContainer>
+
+@code {
+    // ================================================================
+    // متغیرهای سطح صفحه (Page Variables)
+    // ================================================================
+
+    /// <summary>
+    /// لیست کالاهای بارگذاری‌شده از سرور.
+    /// </summary>
+    /// <remarks>
+    /// مقدار <c>null</c> به معنی «در حال بارگذاری» است.
+    /// لیست خالی ([]) به معنی «هیچ کالایی وجود ندارد».
+    /// </remarks>
+    private List<ProductListItemResponse>? _products;
+
+    // ================================================================
+    // چرخه‌ی حیات کامپوننت (Component Lifecycle)
+    // ================================================================
+
+    /// <summary>
+    /// بارگذاری اولیه‌ی صفحه — اجرا در زمان Initialize کامپوننت.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریو:</b></para>
+    /// کاربر به صفحه‌ی «مدیریت کالاها» وارد می‌شود.
+    /// سیستم به‌طور خودکار لیست کالاها را از سرور بارگذاری می‌کند.
+    /// <para/>
+    /// <b>جریان اجرا:</b>
+    /// <list type="number">
+    /// <item>صفحه Render می‌شود و <see cref="MudProgressCircular"/> (چرخ‌اندازه) نمایش داده می‌شود.</item>
+    /// <item>متد <see cref="LoadProductsAsync"/> فراخوانی می‌شود.</item>
+    /// <item>پس از دریافت داده، جدول نمایش داده می‌شود.</item>
+    /// </list>
+    /// </remarks>
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadProductsAsync();
+    }
+
+    // ================================================================
+    // متدهای Business (Business Logic Methods)
+    // ================================================================
+
+    /// <summary>
+    /// بارگذاری لیست کالاها از سرور از طریق <see cref="IInventoryService"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریوی موفق:</b></para>
+    /// <list type="bullet">
+    /// <item>درخواست به سرور ارسال می‌شود.</item>
+    /// <item>لیست کالاها دریافت شده و در <see cref="_products"/> ذخیره می‌شود.</item>
+    /// <item>جدول به‌طور خودکار به‌روزرسانی می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>سناریوی خطا:</b>
+    /// <list type="bullet">
+    /// <item>درخواست با خطا مواجه می‌شود (مثلاً قطعی شبکه، خطای ۵۰۰ و ...).</item>
+    /// <item>پیام خطا در <see cref="Snackbar"/> نمایش داده می‌شود.</item>
+    /// <item>لیست کالاها خالی باقی می‌ماند یا وضعیت قبلی حفظ می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>Edge Cases:</b>
+    /// <list type="bullet">
+    /// <item><b>بدون کالا:</b> سرور لیست خالی ([]) برمی‌گرداند. جدول بدون داده نمایش داده می‌شود.</item>
+    /// <item><b>لغو عملیات (Cancellation):</b> در صورت بسته‌شدن صفحه، درخواست لغو می‌شود (پشتیبانی از <see cref="CancellationToken"/>).</item>
+    /// </list>
+    /// </remarks>
+    private async Task LoadProductsAsync()
+    {
+        // ارسال درخواست به سرویس (با CancellationToken پیش‌فرض)
+        var result = await InventoryService.GetProductsAsync();
+
+        if (result.IsSuccess)
+        {
+            _products = result.Value;
+        }
+        else
+        {
+            // نمایش پیام خطا در Snackbar (MudBlazor)
+            Snackbar.Add(result.ErrorMessage ?? "خطا در بارگذاری کالاها.", Severity.Error);
+        }
+    }
+
+    /// <summary>
+    /// باز کردن Dialog برای ایجاد کالای جدید.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریو:</b></para>
+    /// کاربر روی دکمهٔ «کالای جدید» کلیک می‌کند.
+    /// یک Dialog (پنجرهٔ محاوره‌ای) با فرم ایجاد کالا باز می‌شود.
+    /// <para/>
+    /// <b>جریان اجرا:</b>
+    /// <list type="number">
+    /// <item>Dialog با عنوان «افزودن کالای جدید» و کامپوننت <see cref="CreateProductDialog"/> نمایش داده می‌شود.</item>
+    /// <item>کاربر فرم را پر کرده و دکمه‌ی «ثبت» را می‌زند.</item>
+    /// <item>Dialog بسته شده و <see cref="DialogResult"/> بازگردانده می‌شود.</item>
+    /// <item>اگر نتیجه موفقیت‌آمیز بود (Dialog بسته نشده بود)، لیست کالاها مجدداً بارگذاری می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>سناریوی لغو (Canceled):</b>
+    /// <list type="bullet">
+    /// <item>کاربر روی دکمه‌ی «انصراف» کلیک می‌کند.</item>
+    /// <item><see cref="DialogResult.Canceled"/> = <c>true</c> → لیست مجدداً بارگذاری نمی‌شود.</item>
+    /// <item>صفحه در وضعیت قبلی باقی می‌ماند.</item>
+    /// </list>
+    /// <para/>
+    /// <b>نکتهٔ امنیتی:</b>
+    /// این Dialog فقط برای کاربرانی نمایش داده می‌شود که مجوز <c>Product_Create</c> را دارند
+    /// (کنترل شده با <see cref="AuthorizeView"/> در Markup).
+    /// </remarks>
+    private async Task OpenCreateProductDialogAsync()
+    {
+        // نمایش Dialog با کامپوننت CreateProductDialog
+        // ⚠️ توجه: مسیر کامپوننت باید دقیقاً مشخص شود:
+        // Erp.Web.Features.Inventory.Components.CreateProductDialog
+        var dialog = await DialogService.ShowAsync<Components.CreateProductDialog>("افزودن کالای جدید");
+
+        // انتظار برای نتیجه‌ی Dialog
+        var result = await dialog.Result;
+
+        // اگر Dialog با موفقیت (بدون لغو) بسته شده باشد، لیست را به‌روزرسانی کن
+        if (result is not null && !result.Canceled)
+        {
+            await LoadProductsAsync();
+        }
+    }
+}

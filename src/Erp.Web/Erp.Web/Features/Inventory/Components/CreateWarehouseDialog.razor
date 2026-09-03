@@ -1,0 +1,228 @@
+﻿@* ============================================================
+    دیالوگ (Dialog) ایجاد انبار جدید
+    ============================================================
+    این کامپوننت در پاسخ به کلیک روی دکمه‌ی «انبار جدید» در صفحه‌ی
+    مدیریت انبارها (Warehouses.razor) نمایش داده می‌شود.
+    ============================================================ *@
+
+@* ============================================================
+    تزریق وابستگی‌ها (Dependency Injection)
+    ============================================================ *@
+@inject IInventoryService InventoryService
+
+<MudDialog>
+    <DialogContent>
+        <!-- ============================================================
+             فرم ایجاد انبار (EditForm با اعتبارسنجی DataAnnotations)
+             ============================================================ -->
+        <EditForm Model="_model" OnValidSubmit="HandleSubmitAsync">
+            <DataAnnotationsValidator />
+
+            <!-- ============================================================
+                 فیلدهای فرم (Form Fields)
+                 ============================================================ -->
+            <!-- نام انبار — اجباری، حداکثر ۱۰۰ کاراکتر -->
+            <MudTextField @bind-Value="_model.Name" Label="نام انبار" Class="mb-3" />
+
+            <!-- کد انبار — اجباری، یکتا در سطح شرکت، حداکثر ۲۰ کاراکتر -->
+            <MudTextField @bind-Value="_model.Code" Label="کد انبار" Class="mb-3" />
+
+            <!-- آدرس انبار — اختیاری، حداکثر ۳۰۰ کاراکتر -->
+            <MudTextField @bind-Value="_model.Address" Label="آدرس (اختیاری)" Lines="2" Class="mb-3" />
+
+            <!-- ============================================================
+                 چک‌باکس «انبار پیش‌فرض باشد»
+                 ============================================================
+                 ⚠️ اگر کاربر این گزینه را فعال کند، این انبار به‌عنوان
+                 انبار پیش‌فرض شرکت ثبت می‌شود. در صورت وجود انبار پیش‌فرض
+                 قبلی، آن‌ها در Backend (با منطق Business) غیرفعال می‌شوند.
+
+این کار توسط CreateWarehouseHandler مدیریت می‌شود و در اینجا
+                 فقط مقدار IsDefault به Backend ارسال می‌شود.
+                 ============================================================ -->
+            <MudCheckBox @bind-Value="_model.IsDefault" Label="این انبار پیش‌فرض باشد" Class="mb-3" />
+
+            <!-- نمایش پیام خطا (در صورت وجود) -->
+            @if (!string.IsNullOrWhiteSpace(_errorMessage))
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-3">@_errorMessage</MudAlert>
+            }
+        </EditForm>
+    </DialogContent>
+
+    <!-- ============================================================
+       دکمه‌های پایین Dialog (Dialog Actions)
+       ============================================================ -->
+    <DialogActions>
+        <!-- دکمه‌ی انصراف — بستن Dialog بدون ذخیره -->
+        <MudButton OnClick="Cancel">انصراف</MudButton>
+
+        <!-- دکمه‌ی ثبت انبار — ارسال فرم و ایجاد انبار جدید -->
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="HandleSubmitAsync" Disabled="_isSubmitting">
+            @(_isSubmitting ? "در حال ثبت..." : "ثبت انبار")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    // ================================================================
+    // پارامترهای آبشاری (Cascading Parameters)
+    // ================================================================
+
+    /// <summary>
+    /// نمونهٔ Dialog جاری — برای بستن و بازگرداندن نتیجه استفاده می‌شود.
+    /// </summary>
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    // ================================================================
+    // متغیرهای سطح Dialog (Dialog Variables)
+    // ================================================================
+
+    /// <summary>
+    /// مدل فرم (Model) برای اعتبارسنجی و نگهداری داده‌های ورودی.
+    /// </summary>
+    private readonly CreateWarehouseFormModel _model = new();
+
+    /// <summary>
+    /// پیام خطا برای نمایش به کاربر (در صورت بروز خطا).
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// وضعیت در حال ارسال — برای غیرفعال‌سازی دکمه‌ی ثبت و جلوگیری از ارسال مجدد.
+    /// </summary>
+    private bool _isSubmitting;
+
+    // ================================================================
+    // مدل فرم (Form Model) با اعتبارسنجی DataAnnotations
+    // ================================================================
+
+    /// <summary>
+    /// مدل داده‌ای برای فرم ایجاد انبار — شامل اعتبارسنجی‌های اولیه.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>مطابق با سند ۳، بخش ۳ (موجودیت Warehouse):</b></para>
+    /// <para><b>اعتبارسنجی‌های اعمال‌شده (سمت کلاینت):</b></para>
+    /// <list type="bullet">
+    /// <item><b>Name:</b> اجباری (Required) — نمی‌تواند خالی باشد.</item>
+    /// <item><b>Code:</b> اجباری (Required) — نمی‌تواند خالی باشد.</item>
+    /// <item><b>Address:</b> اختیاری — می‌تواند <c>null</c> باشد.</item>
+    /// <item><b>IsDefault:</b> مقدار boolean — پیش‌فرض <c>false</c>.</item>
+    /// </list>
+    /// <para/>
+    /// <b>اعتبارسنجی‌های پیشرفته (سمت سرور - در Backend):</b>
+    /// <list type="bullet">
+    /// <item>یکتایی کد (Code) در سطح Tenant</item>
+    /// <item>عدم خالی بودن نام (Name) و کد (Code) — در Domain بررسی می‌شود</item>
+    /// <item>مدیریت انبار پیش‌فرض: اگر <c>IsDefault = true</c> باشد،
+    /// انبارهای پیش‌فرض قبلی غیرفعال می‌شوند</item>
+    /// </list>
+    /// </remarks>
+    private sealed class CreateWarehouseFormModel
+    {
+        [Required(ErrorMessage = "نام انبار الزامی است.")]
+        public string Name { get; set; } = "";
+
+        [Required(ErrorMessage = "کد انبار الزامی است.")]
+        public string Code { get; set; } = "";
+
+        public string? Address { get; set; }
+        public bool IsDefault { get; set; }
+    }
+
+    // ================================================================
+    // متدهای Business (Business Logic Methods)
+    // ================================================================
+
+    /// <summary>
+    /// ارسال فرم و ایجاد انبار جدید در سیستم.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریوی موفق:</b></para>
+    /// <list type="number">
+    /// <item>اعتبارسنجی‌های سمت کلاینت (DataAnnotations) عبور می‌کنند.</item>
+    /// <item>درخواست <see cref="CreateWarehouseRequest"/> به سرور ارسال می‌شود.</item>
+    /// <item>سرور انبار را ایجاد کرده و پاسخ موفقیت‌آمیز برمی‌گرداند.</item>
+    /// <item>Dialog با <see cref="DialogResult.Ok"/> بسته می‌شود و صفحه‌ی اصلی لیست را به‌روزرسانی می‌کند.</item>
+    /// </list>
+    /// <para/>
+    /// <b>سناریوی خطا:</b>
+    /// <list type="bullet">
+    /// <item><b>کد انبار تکراری:</b> کد قبلاً در سیستم ثبت شده است.
+    /// پیام: «این کد انبار قبلاً استفاده شده است.» (از سرور دریافت می‌شود)</item>
+    /// <item><b>نام یا کد خالی:</b> توسط اعتبارسنجی سمت کلاینت رد می‌شود.
+    /// پیام: «نام انبار الزامی است.» یا «کد انبار الزامی است.»</item>
+    /// <item><b>خطای شبکه:</b> ارتباط با سرور برقرار نیست.
+    /// پیام: «خطای نامشخص در ارتباط با سرور.»</item>
+    /// </list>
+    /// <para/>
+    /// <b>Edge Cases:</b>
+    /// <list type="bullet">
+    /// <item><b>ارسال مجدد (Double Submit):</b> دکمه‌ی ثبت در حین ارسال غیرفعال می‌شود
+    /// (<c>Disabled="_isSubmitting"</c>) تا از ارسال مجدد جلوگیری شود.</item>
+    /// <item><b>انبار پیش‌فرض (IsDefault = true):</b> در صورت وجود انبار پیش‌فرض دیگر،
+    /// آن‌ها در Backend غیرفعال می‌شوند. این منطق توسط <see cref="CreateWarehouseHandler"/>
+    /// مدیریت می‌شود.</item>
+    /// <item><b>آدرس خالی:</b> آدرس اختیاری است و <c>null</c> پذیرفته می‌شود.</item>
+    /// <item><b>Tenant Isolation:</b> انبار در سطح شرکت جاری ثبت می‌شود
+    /// (از طریق <see cref="ITenantProvider"/> در Backend).</item>
+    /// </list>
+    /// <para/>
+    /// <b>نکتهٔ معماری (مدیریت انبار پیش‌فرض):</b>
+    /// اگر کاربر گزینهٔ «انبار پیش‌فرض باشد» را فعال کند، این انبار به‌عنوان
+    /// انبار پیش‌فرض شرکت ثبت می‌شود. در صورت وجود انبار پیش‌فرض قبلی،
+    /// آن‌ها در Backend (در <see cref="CreateWarehouseHandler"/>) به‌روزرسانی
+    /// می‌شوند. این منطق در لایهٔ Application پیاده‌سازی شده است.
+    /// </remarks>
+    private async Task HandleSubmitAsync()
+    {
+        // ================================================================
+        // مرحله ۱: ارسال درخواست به سرور
+        // ================================================================
+        _isSubmitting = true;
+        _errorMessage = null;
+
+        try
+        {
+            var request = new CreateWarehouseRequest(
+                Name: _model.Name,
+                Code: _model.Code,
+                Address: _model.Address,
+                IsDefault: _model.IsDefault);
+
+            var result = await InventoryService.CreateWarehouseAsync(request);
+
+            if (result.IsSuccess)
+            {
+                // در صورت موفقیت، Dialog را با نتیجه‌ی Ok ببند
+                // صفحه‌ی اصلی (Warehouses.razor) این را دریافت کرده و لیست را به‌روزرسانی می‌کند
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+            else
+            {
+                // نمایش پیام خطای دریافتی از سرور
+                _errorMessage = result.ErrorMessage;
+            }
+        }
+        finally
+        {
+            // آزاد کردن وضعیت ارسال (چه موفق و چه ناموفق)
+            _isSubmitting = false;
+        }
+    }
+
+    /// <summary>
+    /// بستن Dialog بدون ذخیره (انصراف).
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریو:</b></para>
+    /// کاربر روی دکمه‌ی «انصراف» کلیک می‌کند یا کلید ESC را فشار می‌دهد.
+    /// Dialog با <see cref="DialogResult.Cancel"/> بسته می‌شود.
+    /// <para/>
+    /// <b>نتیجه:</b>
+    /// صفحه‌ی اصلی (Warehouses.razor) متوجه می‌شود که کاربر عملیات را لغو کرده
+    /// و لیست انبارها را مجدداً بارگذاری نمی‌کند.
+    /// </remarks>
+    private void Cancel() => MudDialog.Cancel();
+}
