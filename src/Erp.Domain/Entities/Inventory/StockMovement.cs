@@ -105,6 +105,27 @@ public class StockMovement : TenantEntity
     /// </summary>
     public string? Note { get; private set; }
 
+    /// <summary>
+    /// نسخه‌ی علامت‌دار Quantity — مثبت برای In/TransferIn/AdjustmentIn،
+    /// منفی برای Out/TransferOut/AdjustmentOut.
+    /// </summary>
+    /// <remarks>
+    /// ⚠️ چرا این فیلد اضافه شد (رفع ریسک واگرایی این گفتگو): قبل از این،
+    /// «جهت» هر MovementType در دو جای مستقل کد باید تعریف می‌شد — یکی در
+    /// StockLevelCalculator (برای Handler ها)، یکی در هر Query تجمیعی SQL
+    /// که برای گزارش‌ها نوشته می‌شد (چون EF Core نمی‌تواند فراخوانی یک متد
+    /// C# دلخواه با switch expression را به SQL ترجمه کند). این یعنی اگر
+    /// یک MovementType جدید اضافه می‌شد و یکی از این دو جا فراموش می‌شد،
+    /// گزارش‌ها و محاسبات Handler ها بی‌سروصدا (بدون Exception) با هم واگرا می‌شدند.
+    ///
+    /// راه‌حل: «جهت» فقط یک‌بار، همین‌جا و فقط همین‌جا (در لحظه‌ی Create)
+    /// تصمیم‌گیری و به‌صورت یک عدد ساده ذخیره می‌شود. از این به بعد، هر
+    /// محاسبه‌ی موجودی (چه در C#، چه در SQL) فقط یک SUM ساده روی همین ستون
+    /// است — بدون نیاز به دانستن اینکه AdjustmentIn یعنی چه، چون این تصمیم
+    /// از قبل و برای همیشه در این عدد "منجمد" شده است.
+    /// </remarks>
+    public decimal SignedQuantity { get; private set; }
+
     private StockMovement() { }
 
     /// <summary>
@@ -149,6 +170,12 @@ public class StockMovement : TenantEntity
         if (quantity <= 0)
             throw new ArgumentException("مقدار تراکنش موجودی باید بزرگ‌تر از صفر باشد.", nameof(quantity));
 
+        // ⚠️ تنها و یگانه جایی در کل پروژه که «جهت» یک MovementType تعیین
+        // می‌شود — طبق دلیل کامل بالای Property مربوطه.
+        var signedQuantity = movementType is MovementType.In or MovementType.TransferIn or MovementType.AdjustmentIn
+            ? quantity
+            : -quantity;
+
         return new StockMovement
         {
             ProductId = productId,
@@ -156,6 +183,7 @@ public class StockMovement : TenantEntity
             StorageLocationId = storageLocationId,
             MovementType = movementType,
             Quantity = quantity,
+            SignedQuantity = signedQuantity,
             UnitCost = unitCost,
             ReferenceType = referenceType,
             ReferenceId = referenceId,

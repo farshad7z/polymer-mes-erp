@@ -63,6 +63,8 @@ namespace Erp.Application.Features.Inventory.Stock.TransferStock;
 /// <item><b>عدم دسترسی به مقصد:</b> کاربر مجوز نوشتن روی انبار مقصد را ندارد.</item>
 /// <item><b>کالا وجود ندارد:</b> شناسهٔ کالا در دیتابیس یافت نشد.</item>
 /// <item><b>موجودی ناکافی:</b> موجودی انبار مبدأ کمتر از مقدار درخواستی است.</item>
+/// <item><b>Race Condition:</b> با <see cref="ITransactionalRequest"/> و سطح
+/// <see cref="IsolationLevel.Serializable"/> مدیریت می‌شود.</item>
 /// </list>
 /// </remarks>
 public sealed class TransferStockHandler(
@@ -83,6 +85,9 @@ public sealed class TransferStockHandler(
     {
         // ================================================================
         // مرحله ۱: بررسی دسترسی نوشتن روی انبار مبدأ
+        // ================================================================
+        // ⚠️ طبق سند ۲، بخش ۷ (مدیریت دسترسی سطح منبع)، کاربر باید به
+        // هر دو انبار دسترسی نوشتن داشته باشد تا انتقال انجام شود.
         // ================================================================
         var hasSourceAccess = await resourceAccessChecker.HasAccessAsync(
             ResourceType.Warehouse,
@@ -133,10 +138,13 @@ public sealed class TransferStockHandler(
         // ================================================================
         // ⚠️ توجه: transferOut.Id در حافظه (In-Memory) با Guid.NewGuid() مقداردهی می‌شود
         // و بدون نیاز به SaveChanges میانی در دسترس است.
+        // 
+        // ReferenceType.Transfer نشان‌دهندهٔ منشأ انتقال است.
+        // ================================================================
         var transferOut = StockMovement.Create(
             productId: request.ProductId,
             warehouseId: request.SourceWarehouseId,
-            storageLocationId: null, // اختیاری — در صورت نیاز به مکان دقیق‌تر، باید در Command اضافه شود
+            storageLocationId: null, // در این نسخه پشتیبانی نمی‌شود
             movementType: MovementType.TransferOut,
             quantity: request.Quantity,
             unitCost: product.CostPrice, // Snapshot قیمت در لحظهٔ انتقال
@@ -149,7 +157,10 @@ public sealed class TransferStockHandler(
         // مرحله ۷: ایجاد رکورد ورود به مقصد (TransferIn) با اتصال به TransferOut
         // ================================================================
         // ⚠️ transferOut.Id مستقیماً به‌عنوان relatedMovementId استفاده می‌شود
-        // بدون نیاز به SaveChanges میانی (طبق توضیحات معماری بالا)
+        // بدون نیاز به SaveChanges میانی (طبق توضیحات معماری بالا).
+        // 
+        // این اتصال، امکان ردیابی زنجیره‌ای انتقال را فراهم می‌کند.
+        // ================================================================
         var transferIn = StockMovement.Create(
             productId: request.ProductId,
             warehouseId: request.DestinationWarehouseId,
@@ -176,69 +187,23 @@ public sealed class TransferStockHandler(
         // - یک Round-trip به دیتابیس، کارایی بالاتری نسبت به دو Round-trip جداگانه دارد.
         // - از بروز وضعیت ناسازگار (Inconsistent State) جلوگیری می‌کند.
         // - این اصلاح مستقیماً مشکل #۳ شناسایی‌شده توسط Grok را برطرف می‌کند.
+        // ================================================================
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return Result.Success();
     }
 
     /// <summary>
-    /// محاسبهٔ موجودی جاری یک محصول در انبار مشخص.
+    /// چرا این متد الان مستقیم SumAsync می‌زند (نه fetch-then-calculate در
+    /// حافظه): طبق رفع ریسک این گفتگو، این هم یه بهبود Performance اضافه‌ست
+    /// — دیگه نیازی نیست همه رکوردهای (MovementType, Quantity) رو به حافظه
+    /// بیاریم و بعد Sum بزنیم؛ خود PostgreSQL این SUM رو مستقیم و بهینه انجام می‌ده.
     /// </summary>
-    /// <param name="productId">شناسهٔ محصول</param>
-    /// <param name="warehouseId">شناسهٔ انبار</param>
-    /// <param name="cancellationToken">توکن لغو عملیات</param>
-    /// <returns>موجودی فعلی به‌صورت عدد اعشاری (decimal)</returns>
-    /// <remarks>
-    /// <para><b>چرا این متد یک Wrapper نازک دور <see cref="StockLevelCalculator"/> است؟</b></para>
-    /// <list type="bullet">
-    /// <item>
-    /// <b>قابل‌تست‌بودن مستقل (Testability):</b>
-    /// <see cref="StockLevelCalculator"/> یک تابع خالص (Pure Function) است و
-    /// بدون نیاز به DbContext یا Mock قابل تست می‌باشد.
-    /// </item>
-    /// <item>
-    /// <b>استفادهٔ مجدد (Reusability):</b>
-    /// این متد در چندین Handler (AdjustStock, TransferStock) استفاده می‌شود
-    /// و از کپی‌نویسی جلوگیری می‌کند.
-    /// </item>
-    /// <item>
-    /// <b>تفکیک مسئولیت‌ها (SRP):</b>
-    /// منطق محاسبهٔ موجودی (جمع کردن تراکنش‌ها با علامت مناسب) از لایهٔ
-    /// دسترسی به داده (DbContext) جدا شده است.
-    /// </item>
-    /// <item>
-    /// <b>رفع باگ #۱ و #۴ Grok:</b>
-    /// نسخهٔ قبلی منطق محاسبه را به‌صورت دستی و ناقص پیاده‌سازی کرده بود.
-    /// اکنون به یک تابع صحیح و کامل ارجاع داده می‌شود.
-    /// </item>
-    /// </list>
-    /// <para/>
-    /// <b>جزئیات پیاده‌سازی:</b>
-    /// <list type="number">
-    /// <item>بارگذاری تمام تراکنش‌های موجودی برای (Product, Warehouse) از دیتابیس</item>
-    /// <item>فقط فیلدهای <c>MovementType</c> و <c>Quantity</c> انتخاب می‌شوند (بهینه‌سازی)</item>
-    /// <item>فراخوانی <see cref="StockLevelCalculator.CalculateBalance"/> برای محاسبهٔ موجودی خالص</item>
-    /// </list>
-    /// <para/>
-    /// <b>نکتهٔ Multi-Tenancy:</b>
-    /// Global Query Filter به‌صورت خودکار روی <see cref="StockMovement"/> اعمال می‌شود،
-    /// بنابراین نیازی به فیلتر کردن صریح <c>TenantId</c> نیست. این یک مزیت
-    /// معماری است که از نشت داده (Data Leak) بین شرکت‌ها جلوگیری می‌کند.
-    /// </remarks>
     private async Task<decimal> CalculateCurrentStockAsync(
-        Guid productId,
-        Guid warehouseId,
-        CancellationToken cancellationToken)
+        Guid productId, Guid warehouseId, CancellationToken cancellationToken)
     {
-        // بارگذاری تمام تراکنش‌های موجودی برای این (Product, Warehouse)
-        // ⚠️ فقط دو فیلد موردنیاز انتخاب می‌شوند تا پهنای باند و مصرف حافظه بهینه شود
-        var movements = await dbContext.StockMovements
+        return await dbContext.StockMovements
             .Where(m => m.ProductId == productId && m.WarehouseId == warehouseId)
-            .Select(m => new { m.MovementType, m.Quantity })
-            .ToListAsync(cancellationToken);
-
-        // محاسبهٔ موجودی خالص با استفاده از تابع خالص StockLevelCalculator
-        return StockLevelCalculator.CalculateBalance(
-            movements.Select(m => (m.MovementType, m.Quantity)));
+            .SumAsync(m => m.SignedQuantity, cancellationToken);
     }
 }

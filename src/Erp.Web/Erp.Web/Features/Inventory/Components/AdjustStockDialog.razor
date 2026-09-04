@@ -375,6 +375,7 @@
             // _products و _warehouses قبلاً مقداردهی شده‌اند و خالی نیستند.
             // (در OnInitializedAsync چک شده است)
             // ================================================================
+
             var productName = _products!.First(p => p.Id == _selectedProductId).Name;
             var warehouseName = _warehouses!.First(w => w.Id == _selectedWarehouseId).Name;
 
@@ -385,7 +386,8 @@
             // به صفحه اصلی (Stock.razor) بازگردانده می‌شوند تا در بخش
             // «آخرین موجودی بررسی‌شده» نمایش داده شوند.
             // ================================================================
-            MudDialog.Close(DialogResult.Ok((productName, warehouseName, finalQuantity)));
+            MudDialog.Close(DialogResult.Ok(new StockOperationResult(
+                _selectedProductId, productName, _selectedWarehouseId, warehouseName, finalQuantity)));
         }
         finally
         {

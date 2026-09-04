@@ -188,63 +188,16 @@ public sealed class AdjustStockHandler(
     }
 
     /// <summary>
-    /// محاسبهٔ موجودی جاری یک محصول در انبار مشخص.
+    /// چرا این متد الان مستقیم SumAsync می‌زند (نه fetch-then-calculate در
+    /// حافظه): طبق رفع ریسک این گفتگو، این هم یه بهبود Performance اضافه‌ست
+    /// — دیگه نیازی نیست همه رکوردهای (MovementType, Quantity) رو به حافظه
+    /// بیاریم و بعد Sum بزنیم؛ خود PostgreSQL این SUM رو مستقیم و بهینه انجام می‌ده.
     /// </summary>
-    /// <param name="productId">شناسهٔ محصول</param>
-    /// <param name="warehouseId">شناسهٔ انبار</param>
-    /// <param name="cancellationToken">توکن لغو عملیات</param>
-    /// <returns>موجودی فعلی به‌صورت عدد اعشاری (decimal)</returns>
-    /// <remarks>
-    /// <para><b>چرا این متد فقط یک Wrapper نازک دور <see cref="StockLevelCalculator"/> است؟</b></para>
-    /// <list type="bullet">
-    /// <item>
-    /// <b>رفع باگ #۱ و #۴ Grok:</b>
-    /// نسخهٔ قبلی این Handler منطق محاسبه را به‌صورت دستی و با یک <c>switch</c>
-    /// ناقص پیاده‌سازی کرده بود که <c>Adjustment</c> را نادیده می‌گرفت.
-    /// اکنون منطق محاسبه به یک تابع خالص (<see cref="StockLevelCalculator"/>)
-    /// در لایهٔ Domain منتقل شده است که هم قابل‌تست مستقل است و هم در
-    /// <see cref="TransferStockHandler"/> نیز استفاده می‌شود (بدون کپی‌نویسی).
-    /// </item>
-    /// <item>
-    /// <b>قابل‌تست‌بودن (Testability):</b>
-    /// <see cref="StockLevelCalculator"/> به‌عنوان Pure Function، بدون نیاز
-    /// به DbContext یا Mock قابل تست است.
-    /// </item>
-    /// <item>
-    /// <b>استفادهٔ مجدد (Reusability):</b>
-    /// این متد در چندین Handler (AdjustStock, TransferStock) استفاده می‌شود.
-    /// </item>
-    /// <item>
-    /// <b>تفکیک مسئولیت‌ها (SRP):</b>
-    /// محاسبهٔ موجودی از لایهٔ دسترسی به داده (DbContext) جدا شده است.
-    /// </item>
-    /// </list>
-    /// <para/>
-    /// <b>جزئیات پیاده‌سازی:</b>
-    /// <list type="number">
-    /// <item>بارگذاری تمام تراکنش‌های موجودی برای (Product, Warehouse) از دیتابیس</item>
-    /// <item>فقط فیلدهای <c>MovementType</c> و <c>Quantity</c> انتخاب می‌شوند (بهینه‌سازی)</item>
-    /// <item>فراخوانی <see cref="StockLevelCalculator.CalculateBalance"/> برای محاسبهٔ موجودی خالص</item>
-    /// </list>
-    /// <para/>
-    /// <b>نکتهٔ Multi-Tenancy:</b>
-    /// Global Query Filter به‌صورت خودکار روی <see cref="StockMovement"/> اعمال می‌شود،
-    /// بنابراین نیازی به فیلتر کردن صریح <c>TenantId</c> نیست.
-    /// </remarks>
     private async Task<decimal> CalculateCurrentStockAsync(
-        Guid productId,
-        Guid warehouseId,
-        CancellationToken cancellationToken)
+        Guid productId, Guid warehouseId, CancellationToken cancellationToken)
     {
-        // بارگذاری تمام تراکنش‌های موجودی برای این (Product, Warehouse)
-        // ⚠️ فقط دو فیلد موردنیاز انتخاب می‌شوند تا پهنای باند و مصرف حافظه بهینه شود
-        var movements = await dbContext.StockMovements
+        return await dbContext.StockMovements
             .Where(m => m.ProductId == productId && m.WarehouseId == warehouseId)
-            .Select(m => new { m.MovementType, m.Quantity })
-            .ToListAsync(cancellationToken);
-
-        // محاسبهٔ موجودی خالص با استفاده از تابع خالص StockLevelCalculator
-        return StockLevelCalculator.CalculateBalance(
-            movements.Select(m => (m.MovementType, m.Quantity)));
+            .SumAsync(m => m.SignedQuantity, cancellationToken);
     }
 }

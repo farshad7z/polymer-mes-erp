@@ -42,10 +42,14 @@ namespace Erp.Web.Features.Inventory;
 /// <item>فرم تنظیم دستی موجودی: <see cref="AdjustStockAsync"/></item>
 /// <item>فرم انتقال موجودی: <see cref="TransferStockAsync"/></item>
 /// <item>نمایش موجودی لحظه‌ای: <see cref="GetStockLevelAsync"/></item>
+/// <item>گزارش کالاهای کم‌موجود: <see cref="GetLowStockReportAsync"/></item>
+/// <item>گزارش ارزش موجودی انبار: <see cref="GetInventoryValuationAsync"/></item>
 /// </list>
 /// </remarks>
 public sealed class InventoryService(ErpApiClient apiClient) : IInventoryService
 {
+    #region Constructor & Fields
+
     /// <summary>
     /// مسیر پایه (Base Route) برای تمام Endpointهای ماژول انبار.
     /// </summary>
@@ -55,9 +59,9 @@ public sealed class InventoryService(ErpApiClient apiClient) : IInventoryService
     /// </remarks>
     private const string BaseRoute = "/api/v1/inventory";
 
-    // ================================================================
-    // مدیریت کالاها (Products)
-    // ================================================================
+    #endregion
+
+    #region Products
 
     /// <summary>
     /// دریافت لیست تمام کالاهای شرکت جاری.
@@ -121,9 +125,9 @@ public sealed class InventoryService(ErpApiClient apiClient) : IInventoryService
         return await ParseResponseAsync<CreateProductResponse>(response);
     }
 
-    // ================================================================
-    // مدیریت انبارها (Warehouses)
-    // ================================================================
+    #endregion
+
+    #region Warehouses
 
     /// <summary>
     /// دریافت لیست انبارهایی که کاربر جاری به آن‌ها دسترسی دارد.
@@ -185,9 +189,18 @@ public sealed class InventoryService(ErpApiClient apiClient) : IInventoryService
         return await ParseResponseAsync<CreateWarehouseResponse>(response);
     }
 
-    // ================================================================
-    // مدیریت دسته‌بندی کالاها (Product Categories)
-    // ================================================================
+    #endregion
+
+    #region Categories
+
+    /// <summary>
+    /// دریافت لیست دسته‌بندی‌های کالاهای شرکت جاری.
+    /// </summary>
+    public async Task<ApiResult<List<CategoryOptionResponse>>> GetCategoriesAsync(CancellationToken cancellationToken = default)
+    {
+        var response = await apiClient.GetAsync($"{BaseRoute}/categories");
+        return await ParseResponseAsync<List<CategoryOptionResponse>>(response);
+    }
 
     /// <summary>
     /// ایجاد یک دسته‌بندی جدید برای کالاها (ساختار درختی).
@@ -221,9 +234,18 @@ public sealed class InventoryService(ErpApiClient apiClient) : IInventoryService
         return await ParseResponseAsync<CreateProductCategoryResponse>(response);
     }
 
-    // ================================================================
-    // مدیریت واحدهای اندازه‌گیری (Units of Measure)
-    // ================================================================
+    #endregion
+
+    #region Units of Measure
+
+    /// <summary>
+    /// دریافت لیست واحدهای اندازه‌گیری (سراسری + اختصاصی شرکت جاری).
+    /// </summary>
+    public async Task<ApiResult<List<UnitOfMeasureOptionResponse>>> GetUnitsOfMeasureAsync(CancellationToken cancellationToken = default)
+    {
+        var response = await apiClient.GetAsync($"{BaseRoute}/units-of-measure");
+        return await ParseResponseAsync<List<UnitOfMeasureOptionResponse>>(response);
+    }
 
     /// <summary>
     /// ایجاد یک واحد اندازه‌گیری جدید (اختصاصی شرکت).
@@ -259,27 +281,9 @@ public sealed class InventoryService(ErpApiClient apiClient) : IInventoryService
         return await ParseResponseAsync<CreateUnitOfMeasureResponse>(response);
     }
 
-    /// <summary>
-    /// دریافت لیست دسته‌بندی‌های کالاهای شرکت جاری.
-    /// </summary>
-    public async Task<ApiResult<List<CategoryOptionResponse>>> GetCategoriesAsync(CancellationToken cancellationToken = default)
-    {
-        var response = await apiClient.GetAsync($"{BaseRoute}/categories");
-        return await ParseResponseAsync<List<CategoryOptionResponse>>(response);
-    }
+    #endregion
 
-    /// <summary>
-    /// دریافت لیست واحدهای اندازه‌گیری (سراسری + اختصاصی شرکت جاری).
-    /// </summary>
-    public async Task<ApiResult<List<UnitOfMeasureOptionResponse>>> GetUnitsOfMeasureAsync(CancellationToken cancellationToken = default)
-    {
-        var response = await apiClient.GetAsync($"{BaseRoute}/units-of-measure");
-        return await ParseResponseAsync<List<UnitOfMeasureOptionResponse>>(response);
-    }
-
-    // ================================================================
-    // تراکنش‌های موجودی (Stock Transactions)
-    // ================================================================
+    #region Stock Transactions
 
     /// <summary>
     /// تنظیم دستی موجودی یک کالا در یک انبار مشخص (افزایش یا کاهش).
@@ -399,52 +403,126 @@ public sealed class InventoryService(ErpApiClient apiClient) : IInventoryService
         Guid warehouseId,
         CancellationToken cancellationToken = default)
     {
-        // ارسال درخواست GET با پارامترهای query string
         var response = await apiClient.GetAsync(
             $"{BaseRoute}/stock/level?productId={productId}&warehouseId={warehouseId}");
 
-        // اگر پاسخ موفقیت‌آمیز نبود، خطا را بخوان و بازگردان
         if (!response.IsSuccessStatusCode)
         {
             var error = await TryReadErrorAsync(response);
             return ApiResult<decimal>.Failure(error?.Message ?? "خطا در دریافت موجودی.");
         }
 
-        // در صورت موفقیت، داده را از JSON بخوان
-        // ⚠️ استفاده از رکورد محلی StockLevelApiResponse (نه Contract جداگانه)
         var data = await response.Content.ReadFromJsonAsync<StockLevelApiResponse>();
         return data is not null
             ? ApiResult<decimal>.Success(data.Quantity)
             : ApiResult<decimal>.Failure("پاسخ سرور نامعتبر بود.");
     }
 
-    // ================================================================
-    // DTO محلی برای پاسخ موجودی (Stock Level Response)
-    // ================================================================
+    #endregion
+
+    #region Stock History & Reversal
 
     /// <summary>
-    /// DTO محلی برای دریافت پاسخ موجودی از سرور.
+    /// اصلاح (Reversal) یک تراکنش موجودی — فقط برای Admin.
     /// </summary>
+    /// <param name="movementId">شناسهٔ تراکنش اصلی</param>
+    /// <param name="reason">دلیل اصلاح (اختیاری)</param>
+    /// <param name="cancellationToken">توکن لغو عملیات</param>
+    /// <returns>
+    /// در صورت موفقیت: <see cref="ApiResult.Success"/> (بدون داده).
+    /// در صورت شکست: <see cref="ApiResult.Failure"/> با پیام خطای مناسب.
+    /// </returns>
     /// <remarks>
-    /// <para>
-    /// چرا از یک DTO محلی استفاده شده است (نه Contract در Erp.Shared)؟
-    /// </para>
-    /// <para>
-    /// Endpoint سمت سرور یک Anonymous Object (<c>{ Quantity = ... }</c>) برمی‌گرداند،
-    /// نه یک Record مستقل در <see cref="Erp.Shared"/>. برای این یک مورد خاص
-    /// (که فقط یک عدد ساده است)، ساختن یک Contract جداگانه در Shared
-    /// فقط برای یک فیلد، <b>Overengineering</b> (طراحی بیش از حد) محسوب می‌شود.
-    /// </para>
-    /// <para>
-    /// این تصمیم با اصل <b>YAGNI</b> (You Ain't Gonna Need It) هماهنگ است
-    /// و از افزایش غیرضروری حجم کد و پیچیدگی پروژه جلوگیری می‌کند.
-    /// </para>
+    /// <para><b>Endpoint:</b> <c>POST /api/v1/inventory/stock/reverse</c></para>
+    /// <para><b>مجوز موردنیاز:</b> <c>Permissions.Inventory.Stock_Reverse</c> (فقط Admin)</para>
+    /// <para><b>سناریو:</b> اصلاح یک تراکنش اشتباه توسط مدیر سیستم.</para>
     /// </remarks>
-    private sealed record StockLevelApiResponse(decimal Quantity);
+    public async Task<ApiResult> ReverseStockMovementAsync(
+        Guid movementId,
+        string? reason,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await apiClient.PostAsync($"{BaseRoute}/stock/reverse", new ReverseStockMovementRequest(movementId, reason));
+        if (response.IsSuccessStatusCode) return ApiResult.Success();
+        var error = await TryReadErrorAsync(response);
+        return ApiResult.Failure(error?.Message ?? "خطا در اصلاح تراکنش.");
+    }
 
-    // ================================================================
-    // متدهای کمکی (Helper Methods) برای مدیریت پاسخ‌ها
-    // ================================================================
+    /// <summary>
+    /// دریافت تاریخچهٔ کامل تراکنش‌های موجودی یک کالا در یک انبار مشخص.
+    /// </summary>
+    /// <param name="productId">شناسهٔ کالا</param>
+    /// <param name="warehouseId">شناسهٔ انبار</param>
+    /// <param name="cancellationToken">توکن لغو عملیات</param>
+    /// <returns>
+    /// در صورت موفقیت: <see cref="ApiResult{T}.Success"/> با لیستی از <see cref="StockMovementHistoryItemResponse"/>.
+    /// در صورت شکست: <see cref="ApiResult{T}.Failure"/> با پیام خطای مناسب.
+    /// </returns>
+    /// <remarks>
+    /// <para><b>Endpoint:</b> <c>GET /api/v1/inventory/stock/history?productId={productId}&amp;warehouseId={warehouseId}</c></para>
+    /// <para><b>مجوز موردنیاز:</b> <c>Permissions.Inventory.Stock_View</c></para>
+    /// <para><b>سناریو:</b> مشاهدهٔ کاردکس کالا برای بررسی تاریخچهٔ تغییرات موجودی.</para>
+    /// </remarks>
+    public async Task<ApiResult<List<StockMovementHistoryItemResponse>>> GetStockHistoryAsync(
+        Guid productId,
+        Guid warehouseId,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await apiClient.GetAsync($"{BaseRoute}/stock/history?productId={productId}&warehouseId={warehouseId}");
+        return await ParseResponseAsync<List<StockMovementHistoryItemResponse>>(response);
+    }
+
+    #endregion
+
+    #region Reports
+
+    /// <summary>
+    /// دریافت گزارش کالاهای کم‌موجود (Low Stock Report).
+    /// </summary>
+    /// <param name="cancellationToken">توکن لغو عملیات.</param>
+    /// <returns>
+    /// در صورت موفقیت: <see cref="ApiResult{T}.Success"/> با لیستی از <see cref="LowStockItemResponse"/>.
+    /// در صورت شکست: <see cref="ApiResult{T}.Failure"/> با پیام خطای مناسب.
+    /// </returns>
+    /// <remarks>
+    /// <para><b>Endpoint:</b> <c>GET /api/v1/inventory/reports/low-stock</c></para>
+    /// <para><b>مجوز موردنیاز:</b> <c>Permissions.Inventory.Report_View</c></para>
+    /// <para><b>سناریو:</b> نمایش کالاهایی که موجودی فعلی‌شان از حداقل تعیین‌شده کمتر است.</para>
+    /// <para><b>نکته:</b> لیست بر اساس دسترسی کاربر به انبارها فیلتر می‌شود.</para>
+    /// </remarks>
+    public async Task<ApiResult<List<LowStockItemResponse>>> GetLowStockReportAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var response = await apiClient.GetAsync($"{BaseRoute}/reports/low-stock");
+        return await ParseResponseAsync<List<LowStockItemResponse>>(response);
+    }
+
+    /// <summary>
+    /// دریافت گزارش ارزش موجودی یک انبار (Inventory Valuation Report).
+    /// </summary>
+    /// <param name="warehouseId">شناسهٔ انبار مورد نظر.</param>
+    /// <param name="cancellationToken">توکن لغو عملیات.</param>
+    /// <returns>
+    /// در صورت موفقیت: <see cref="ApiResult{T}.Success"/> با <see cref="InventoryValuationResponse"/>.
+    /// در صورت شکست: <see cref="ApiResult{T}.Failure"/> با پیام خطای مناسب.
+    /// </returns>
+    /// <remarks>
+    /// <para><b>Endpoint:</b> <c>GET /api/v1/inventory/reports/valuation?warehouseId={warehouseId}</c></para>
+    /// <para><b>مجوز موردنیاز:</b> <c>Permissions.Inventory.Report_View</c></para>
+    /// <para><b>سناریو:</b> مشاهدهٔ ارزش ریالی/ارزی کل موجودی یک انبار بر اساس قیمت تمام‌شده.</para>
+    /// <para><b>نکته:</b> کاربر باید به انبار موردنظر دسترسی خواندن داشته باشد.</para>
+    /// </remarks>
+    public async Task<ApiResult<InventoryValuationResponse>> GetInventoryValuationAsync(
+        Guid warehouseId,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await apiClient.GetAsync($"{BaseRoute}/reports/valuation?warehouseId={warehouseId}");
+        return await ParseResponseAsync<InventoryValuationResponse>(response);
+    }
+
+    #endregion
+
+    #region Helper Methods
 
     /// <summary>
     /// تبدیل یک پاسخ HTTP به <see cref="ApiResult{T}"/> با Parsing خودکار.
@@ -517,9 +595,33 @@ public sealed class InventoryService(ErpApiClient apiClient) : IInventoryService
         }
         catch
         {
-            // اگر خطایی در Parse رخ داد (مثلاً محتوا JSON معتبر نبود)،
-            // به‌جای کرش کردن، null برگردان.
             return null;
         }
     }
+
+    #endregion
+
+    #region Local DTOs
+
+    /// <summary>
+    /// DTO محلی برای دریافت پاسخ موجودی از سرور.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// چرا از یک DTO محلی استفاده شده است (نه Contract در Erp.Shared)؟
+    /// </para>
+    /// <para>
+    /// Endpoint سمت سرور یک Anonymous Object (<c>{ Quantity = ... }</c>) برمی‌گرداند،
+    /// نه یک Record مستقل در <see cref="Erp.Shared"/>. برای این یک مورد خاص
+    /// (که فقط یک عدد ساده است)، ساختن یک Contract جداگانه در Shared
+    /// فقط برای یک فیلد، <b>Overengineering</b> (طراحی بیش از حد) محسوب می‌شود.
+    /// </para>
+    /// <para>
+    /// این تصمیم با اصل <b>YAGNI</b> (You Ain't Gonna Need It) هماهنگ است
+    /// و از افزایش غیرضروری حجم کد و پیچیدگی پروژه جلوگیری می‌کند.
+    /// </para>
+    /// </remarks>
+    private sealed record StockLevelApiResponse(decimal Quantity);
+
+    #endregion
 }

@@ -4,7 +4,7 @@
     این کامپوننت، نوار کناری (Sidebar) برنامه را تشکیل می‌دهد
     و شامل لینک‌های دسترسی به تمام ماژول‌های سیستم است.
 
-⚠️ معماری امنیتی (طبق سند ۲، بخش ۸):
+    ⚠️ معماری امنیتی (طبق سند ۲، بخش ۸):
     ============================================================
     - هر آیتم منو با AuthorizeView محافظت شده است تا کاربران فقط
       لینک‌های مجاز خود را ببینند.
@@ -121,6 +121,27 @@
                     <MudNavLink Href="/inventory/units-of-measure">واحدها</MudNavLink>
                 </Authorized>
             </AuthorizeView>
+
+            <!-- ============================================================
+                 ⭐ گزارش‌ها — نیاز به مجوز Report_View
+                 ============================================================
+                 این دو لینک جدید برای دسترسی به گزارش‌های انبار اضافه شده‌اند:
+                 - گزارش کمبود موجودی (Low Stock Report)
+                 - گزارش ارزش موجودی (Inventory Valuation Report)
+
+هر دو با مجوز Report_View کنترل می‌شوند تا فقط کاربران
+                 مجاز (معمولاً مدیران) بتوانند آن‌ها را مشاهده کنند.
+                 ============================================================ -->
+            <AuthorizeView Policy="@Permissions.Inventory.Report_View">
+                <Authorized>
+                    <MudNavLink Href="/inventory/reports/low-stock" Icon="@Icons.Material.Filled.Warning">
+                        گزارش کمبود موجودی
+                    </MudNavLink>
+                    <MudNavLink Href="/inventory/reports/valuation" Icon="@Icons.Material.Filled.AttachMoney">
+                        ارزش موجودی
+                    </MudNavLink>
+                </Authorized>
+            </AuthorizeView>
         </MudNavGroup>
     }
 </MudNavMenu>
@@ -165,6 +186,7 @@
         Permissions.Inventory.Stock_Transfer,
         Permissions.Inventory.Category_Manage,
         Permissions.Inventory.UnitOfMeasure_Manage,
+        Permissions.Inventory.Report_View, // ← اضافه شد تا کاربران با مجوز گزارش‌ها نیز گروه انبار را ببینند
     ];
 
     // ================================================================
@@ -197,6 +219,8 @@
     /// فقط لینک «کالاها» برای او قابل‌دسترس است.</item>
     /// <item><b>کاربر با مجوز Stock_Adjust:</b> گروه انبار را می‌بیند و
     /// فقط لینک «موجودی» برای او قابل‌دسترس است.</item>
+    /// <item><b>کاربر با مجوز Report_View:</b> گروه انبار را می‌بیند و
+    /// فقط لینک‌های گزارش‌ها (کمبود موجودی و ارزش موجودی) برای او قابل‌دسترس است.</item>
     /// <item><b>کاربر بدون هیچ مجوز انبار:</b> گروه انبار را نمی‌بیند.</item>
     /// </list>
     /// </remarks>

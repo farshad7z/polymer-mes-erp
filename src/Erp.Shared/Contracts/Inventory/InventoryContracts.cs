@@ -127,3 +127,21 @@ public sealed record UnitOfMeasureOptionResponse(
     Guid Id,
     string Name, 
     string Symbol);
+
+public sealed record ReverseStockMovementRequest(Guid OriginalMovementId, string? Reason);
+public sealed record StockMovementHistoryItemResponse(
+    Guid Id, string MovementType, decimal Quantity, string ReferenceType,
+    DateTime CreatedAt, string? Note, bool IsReversed);
+
+public sealed record LowStockItemResponse(
+    Guid ProductId, string Sku, string ProductName,
+    Guid WarehouseId, string WarehouseName,
+    decimal CurrentStock, decimal MinimumStockLevel);
+
+public sealed record InventoryValuationResponse(
+    Guid WarehouseId, string WarehouseName, decimal TotalValue, string CurrencyCode,
+    List<InventoryValuationLineResponse> Lines);
+public sealed record InventoryValuationLineResponse(
+    Guid ProductId, string Sku, string ProductName, decimal Quantity, decimal LineValue);
+
+public sealed record ReverseTransferRequest(Guid AnyMovementId, string? Reason);

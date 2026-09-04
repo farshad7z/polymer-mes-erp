@@ -1,12 +1,17 @@
 ﻿using Erp.Application.Features.Inventory.ProductCategories.CreateProductCategory;
-using Erp.Application.Features.Inventory.ProductCategories.GetCategoryList; // ← اضافه شد
+using Erp.Application.Features.Inventory.ProductCategories.GetCategoryList;
 using Erp.Application.Features.Inventory.Products.CreateProduct;
 using Erp.Application.Features.Inventory.Products.GetProductList;
+using Erp.Application.Features.Inventory.Reports.GetInventoryValuation;
+using Erp.Application.Features.Inventory.Reports.GetLowStockProducts;
 using Erp.Application.Features.Inventory.Stock.AdjustStock;
 using Erp.Application.Features.Inventory.Stock.GetStockLevel;
+using Erp.Application.Features.Inventory.Stock.GetStockMovementHistory;
+using Erp.Application.Features.Inventory.Stock.ReverseStockMovement;
+using Erp.Application.Features.Inventory.Stock.ReverseTransfer; // ← اضافه شد
 using Erp.Application.Features.Inventory.Stock.TransferStock;
 using Erp.Application.Features.Inventory.UnitsOfMeasure.CreateUnitOfMeasure;
-using Erp.Application.Features.Inventory.UnitsOfMeasure.GetUnitOfMeasureList; // ← اضافه شد
+using Erp.Application.Features.Inventory.UnitsOfMeasure.GetUnitOfMeasureList;
 using Erp.Application.Features.Inventory.Warehouses.CreateWarehouse;
 using Erp.Application.Features.Inventory.Warehouses.GetWarehouseList;
 using Erp.Domain.Entities.Inventory;
@@ -34,7 +39,7 @@ namespace Erp.Api.Endpoints;
 /// <para/>
 /// <b>ساختار گروه‌بندی:</b>
 /// تمام اندپوینت‌ها زیر یک گروه اصلی <c>/api/v1/inventory</c> قرار گرفته‌اند.
-/// زیرمسیرهای جدا (مانند <c>/products</c>، <c>/warehouses</c>، <c>/stock</c>)
+/// زیرمسیرهای جدا (مانند <c>/products</c>، <c>/warehouses</c>، <c>/stock</c>، <c>/reports</c>)
 /// تفکیک منطقی را بدون نیاز به چند فایل Endpoint جدا فراهم می‌کنند.
 /// <para/>
 /// <b>رفع ابهام (Ambiguity Resolution):</b>
@@ -62,6 +67,7 @@ public static class InventoryEndpoints
         MapWarehouseEndpoints(group);
         MapProductEndpoints(group);
         MapStockEndpoints(group);
+        MapReportEndpoints(group);
     }
 
     #region واحدهای اندازه‌گیری (Units of Measure)
@@ -79,9 +85,6 @@ public static class InventoryEndpoints
             ISender sender,
             CancellationToken ct) =>
         {
-            // ================================================================
-            // تبدیل رشته به Enum در مرز Endpoint (تصمیم معماری)
-            // ================================================================
             if (!Enum.TryParse<UnitType>(request.UnitType, ignoreCase: true, out var unitType))
                 return Results.BadRequest(new ErrorResponse(
                     "INVALID_UNIT_TYPE",
@@ -105,12 +108,6 @@ public static class InventoryEndpoints
 
         // ================================================================
         // دریافت لیست واحدهای اندازه‌گیری (GET) — داده‌ی مرجع کم‌حساسیت
-        // ================================================================
-        // ⚠️ چرا فقط RequireAuthorization() ساده (بدون Permission خاص):
-        // طبق تصمیم این گفتگو (بخش سناریو بالا) — سند ۳ برای این Entity
-        // هیچ Permission جدای «.View» تعریف نکرده؛ این یک داده‌ی مرجع
-        // کم‌حساسیت است که هر کاربر لاگین‌شده (مثلاً برای پر کردن Dropdown
-        // فرم ساخت کالا) باید ببیندش.
         // ================================================================
         group.MapGet("/units-of-measure", async (
             ISender sender,
@@ -160,12 +157,6 @@ public static class InventoryEndpoints
 
         // ================================================================
         // دریافت لیست دسته‌بندی‌های کالا (GET) — داده‌ی مرجع کم‌حساسیت
-        // ================================================================
-        // ⚠️ چرا فقط RequireAuthorization() ساده (بدون Permission خاص):
-        // طبق تصمیم این گفتگو (بخش سناریو بالا) — سند ۳ برای این Entity
-        // هیچ Permission جدای «.View» تعریف نکرده؛ این یک داده‌ی مرجع
-        // کم‌حساسیت است که هر کاربر لاگین‌شده (مثلاً برای پر کردن Dropdown
-        // فرم ساخت کالا) باید ببیندش.
         // ================================================================
         group.MapGet("/categories", async (
             ISender sender,
@@ -380,6 +371,139 @@ public static class InventoryEndpoints
         .WithName("GetStockLevel")
         .WithSummary("دریافت موجودی لحظه‌ای")
         .WithDescription("موجودی فعلی یک کالا را در یک انبار مشخص بازمی‌گرداند.");
+
+        // ================================================================
+        // ⭐ اصلاح (Reversal) یک تراکنش موجودی - POST
+        // ================================================================
+        group.MapPost("/stock/reverse", async (
+            Contract.ReverseStockMovementRequest request,
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var command = new ReverseStockMovementCommand(
+                request.OriginalMovementId,
+                request.Reason);
+
+            var result = await sender.Send(command, ct);
+
+            return result.IsSuccess
+                ? Results.NoContent()
+                : Results.BadRequest(new ErrorResponse(
+                    "STOCK_REVERSE_FAILED",
+                    result.ErrorMessage!));
+        })
+        .RequireAuthorization(Permissions.Inventory.Stock_Reverse)
+        .WithName("ReverseStockMovement")
+        .WithSummary("اصلاح (Reversal) یک تراکنش موجودی")
+        .WithDescription("یک تراکنش موجودی اشتباه را با ثبت یک تراکنش معکوس اصلاح می‌کند. (فقط Admin)");
+
+        // ================================================================
+        // ⭐ اصلاح کامل یک انتقال (Reverse Transfer) - POST
+        // ================================================================
+        // سناریو: کاربر با نقش Admin می‌خواهد یک انتقال اشتباه بین دو انبار را
+        // به‌طور کامل برگشت (Reversal) کند. این عملیات هر دو طرف انتقال
+        // (مبدأ و مقصد) را به‌طور هم‌زمان و اتمیک اصلاح می‌کند.
+        // 
+        // ⚠️ مجوز موردنیاز: Stock_Reverse (فقط Admin)
+        // ================================================================
+        group.MapPost("/stock/reverse-transfer", async (
+            Contract.ReverseTransferRequest request,
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var command = new ReverseTransferCommand(
+                request.AnyMovementId,
+                request.Reason);
+
+            var result = await sender.Send(command, ct);
+
+            return result.IsSuccess
+                ? Results.NoContent()
+                : Results.BadRequest(new ErrorResponse(
+                    "TRANSFER_REVERSE_FAILED",
+                    result.ErrorMessage!));
+        })
+        .RequireAuthorization(Permissions.Inventory.Stock_Reverse)
+        .WithName("ReverseTransfer")
+        .WithSummary("اصلاح کامل یک انتقال بین انبارها")
+        .WithDescription("یک انتقال اشتباه بین دو انبار را با ثبت تراکنش‌های معکوس در هر دو طرف اصلاح می‌کند. (فقط Admin)");
+
+        // ================================================================
+        // ⭐ دریافت تاریخچهٔ تراکنش‌های موجودی (Stock Movement History) - GET
+        // ================================================================
+        group.MapGet("/stock/history", async (
+            Guid productId,
+            Guid warehouseId,
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var result = await sender.Send(new GetStockMovementHistoryQuery(productId, warehouseId), ct);
+
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.BadRequest(new ErrorResponse(
+                    "STOCK_HISTORY_FAILED",
+                    result.ErrorMessage!));
+        })
+        .RequireAuthorization(Permissions.Inventory.Stock_View)
+        .WithName("GetStockMovementHistory")
+        .WithSummary("دریافت تاریخچهٔ تراکنش‌های موجودی")
+        .WithDescription("تاریخچهٔ کامل تراکنش‌های موجودی یک کالا را در یک انبار مشخص بازمی‌گرداند. (گزارش کاردکس)");
+    }
+
+    #endregion
+
+    #region گزارش‌ها (Reports)
+
+    /// <summary>
+    /// ثبت اندپوینت‌های مربوط به گزارش‌های انبار.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>مطابق با سند ۳، بخش ۶ (گزارش‌های انبار):</b></para>
+    /// <list type="bullet">
+    /// <item><b>Low Stock Report:</b> کالاهایی که موجودی آنها از حد هشدار کمتر است.</item>
+    /// <item><b>Inventory Valuation Report:</b> ارزش ریالی کل موجودی هر انبار.</item>
+    /// </list>
+    /// <para/>
+    /// <b>مجوز موردنیاز:</b> <c>Permissions.Inventory.Report_View</c> برای هر دو گزارش.
+    /// </remarks>
+    private static void MapReportEndpoints(IEndpointRouteBuilder group)
+    {
+        // ================================================================
+        // ⭐ گزارش کالاهای کم‌موجود (Low Stock Report) - GET
+        // ================================================================
+        group.MapGet("/reports/low-stock", async (
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var result = await sender.Send(new GetLowStockProductsQuery(), ct);
+            return Results.Ok(result.Value);
+        })
+        .RequireAuthorization(Permissions.Inventory.Report_View)
+        .WithName("GetLowStockReport")
+        .WithSummary("گزارش کالاهای کم‌موجود")
+        .WithDescription("لیست کالاهایی که موجودی فعلی‌شان از حداقل تعیین‌شده کمتر است را بازمی‌گرداند.");
+
+        // ================================================================
+        // ⭐ گزارش ارزش موجودی انبار (Inventory Valuation Report) - GET
+        // ================================================================
+        group.MapGet("/reports/valuation", async (
+            Guid warehouseId,
+            ISender sender,
+            CancellationToken ct) =>
+        {
+            var result = await sender.Send(new GetInventoryValuationQuery(warehouseId), ct);
+
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.BadRequest(new ErrorResponse(
+                    "VALUATION_FAILED",
+                    result.ErrorMessage!));
+        })
+        .RequireAuthorization(Permissions.Inventory.Report_View)
+        .WithName("GetInventoryValuationReport")
+        .WithSummary("گزارش ارزش موجودی انبار")
+        .WithDescription("ارزش ریالی/ارزی کل موجودی یک انبار را بر اساس قیمت تمام‌شده محاسبه می‌کند.");
     }
 
     #endregion

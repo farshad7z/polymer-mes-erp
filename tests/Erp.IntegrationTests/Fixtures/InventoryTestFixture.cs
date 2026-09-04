@@ -128,6 +128,15 @@ public sealed class InventoryTestFixture : IAsyncLifetime
     /// </remarks>
     public Guid TestWarehouseId { get; private set; }
 
+
+    /// <summary>
+    /// چرا این افشا شده (طبق نیاز تست‌های جدید Resource Access): تست‌های
+    /// بالا نیاز دارند یک DI Container کاملاً مستقل (با یک کاربر متفاوت)
+    /// بسازند که به همان دیتابیس Testcontainers متصل شود — بدون این
+    /// ConnectionString، امکان اتصال دوم به همان دیتابیس تست وجود نداشت.
+    /// </summary>
+    public string ConnectionString => _container.GetConnectionString();
+
     // ================================================================
     // پیاده‌سازی IAsyncLifetime
     // ================================================================

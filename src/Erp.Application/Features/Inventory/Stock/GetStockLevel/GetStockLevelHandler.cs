@@ -90,33 +90,12 @@ public sealed class GetStockLevelHandler(
         if (!hasAccess)
             return Result<decimal>.Failure("شما به این انبار دسترسی ندارید.");
 
-        // ================================================================
-        // مرحله ۲: بارگذاری تراکنش‌های موجودی مربوط به (Product, Warehouse)
-        // ================================================================
-        // ⚠️ توجه: Global Query Filter به‌صورت خودکار TenantId را اعمال می‌کند،
-        // بنابراین نیازی به فیلتر کردن صریح TenantId نیست.
-        // فقط دو فیلد موردنیاز (MovementType و Quantity) انتخاب می‌شوند تا
-        // عملکرد (Performance) بهینه شود.
-        var movements = await dbContext.StockMovements
-            .AsNoTracking()
+        // چرا این‌جا هم دیگه AsNoTracking + ToListAsync نیست: طبق همون منطق
+        // بالا، یه SumAsync مستقیم هم سریع‌تره هم کوتاه‌تر.
+        var balance = await dbContext.StockMovements
             .Where(m => m.ProductId == request.ProductId && m.WarehouseId == request.WarehouseId)
-            .Select(m => new { m.MovementType, m.Quantity })
-            .ToListAsync(cancellationToken);
+            .SumAsync(m => m.SignedQuantity, cancellationToken);
 
-        // ================================================================
-        // مرحله ۳: محاسبهٔ موجودی خالص با استفاده از StockLevelCalculator
-        // ================================================================
-        // ⚠️ استفاده از StockLevelCalculator به‌جای منطق دستی، مزایای زیر را دارد:
-        // - قابل‌تست‌بودن مستقل (Pure Function)
-        // - استفادهٔ مجدد در سایر Handlerها (TransferStock, AdjustStock)
-        // - تفکیک مسئولیت‌ها (محاسبه از دسترسی به داده جدا شده است)
-        // - مقاوم در برابر تغییرات آینده در MovementType
-        var balance = StockLevelCalculator.CalculateBalance(
-            movements.Select(m => (m.MovementType, m.Quantity)));
-
-        // ================================================================
-        // مرحله ۴: بازگرداندن موجودی محاسبه‌شده
-        // ================================================================
         return Result<decimal>.Success(balance);
     }
 }

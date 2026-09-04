@@ -16,6 +16,8 @@ public class StockMovementConfiguration : IEntityTypeConfiguration<StockMovement
         builder.Property(x => x.Quantity).HasPrecision(18, 4);
         builder.Property(x => x.Note).HasMaxLength(500);
 
+        builder.Property(x => x.SignedQuantity).HasPrecision(18, 4);
+
         builder.OwnsOne(x => x.UnitCost, money =>
         {
             money.Property(m => m.Amount).HasColumnName("UnitCostAmount").HasPrecision(18, 4);
