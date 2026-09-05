@@ -964,6 +964,10 @@ namespace Erp.Infrastructure.Migrations
                     b.Property<Guid?>("RelatedMovementId")
                         .HasColumnType("uuid");
 
+                    b.Property<decimal>("SignedQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
                     b.Property<Guid?>("StorageLocationId")
                         .HasColumnType("uuid");
 

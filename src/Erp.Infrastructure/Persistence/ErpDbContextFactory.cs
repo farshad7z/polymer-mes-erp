@@ -33,7 +33,7 @@ public class ErpDbContextFactory : IDesignTimeDbContextFactory<ErpDbContext>
         // تعریف کردیم) مستقیم اینجا استفاده می‌شود. این یک Secret واقعی 
         // Production نیست، پس مشکلی با قرار گرفتن در Git ندارد.
         optionsBuilder.UseNpgsql(
-            "Host=localhost;Port=5433;Database=erp_db;Username=erp_user;Password=ERpApp1405new");
+            "Host=localhost;Port=5434;Database=erp_db;Username=erp_user;Password=ERpApp1405new");
 
         // چرا اینجا یک پیاده‌سازی «Dummy» ساده از ITenantProvider ساخته
         // می‌شود: برای Migration، مقدار واقعی TenantId اصلاً اهمیتی ندارد 

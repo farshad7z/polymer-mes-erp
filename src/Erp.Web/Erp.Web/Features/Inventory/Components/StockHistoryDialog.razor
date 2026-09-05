@@ -101,16 +101,18 @@
                          ============================================================ -->
                     <MudTd>
                         @if (context.ReferenceType != "Reversal" && !context.IsReversed)
-                        {
-                            <AuthorizeView Policy="@Permissions.Inventory.Stock_Reverse">
-                                <Authorized>
+                    {
+                        <AuthorizeView Policy="@Permissions.Inventory.Stock_Reverse" Context="authContext">
+                            <Authorized>
+                                <!-- کامپوننت MudTooltip برای نمایش راهنما استفاده می‌شود -->
+                                <MudTooltip Text="اصلاح تراکنش (Reversal)">
                                     <MudIconButton Icon="@Icons.Material.Filled.Undo"
                                                    Size="Size.Small"
                                                    Color="Color.Warning"
-                                                   OnClick="@(() => HandleReverseAsync(context.Id))"
-                                                   ToolTip="اصلاح تراکنش (Reversal)" />
-                                </Authorized>
-                            </AuthorizeView>
+                                                   OnClick="@(async () => await HandleReverseAsync(context.Id))" />
+                                </MudTooltip>
+                            </Authorized>
+                        </AuthorizeView>
                         }
                     </MudTd>
                 </RowTemplate>
@@ -302,10 +304,10 @@
         // ================================================================
         // مرحله ۱: دریافت تأیید کاربر با MessageBox
         // ================================================================
-        // ⚠️ استفاده از ShowMessageBox برای دریافت تأیید صریح کاربر قبل از
+        // ⚠️ استفاده از ShowMessageBoxAsync برای دریافت تأیید صریح کاربر قبل از
         // انجام عملیات حساس. این کار از اشتباهات ناخواسته جلوگیری می‌کند.
         // ================================================================
-        var confirmed = await DialogService.ShowMessageBox(
+        var confirmed = await DialogService.ShowMessageBoxAsync(
             title: "تایید اصلاح تراکنش",
             message: "آیا مطمئن هستید می‌خواهید این تراکنش را اصلاح (خنثی) کنید؟ این عمل یک تراکنش معکوس جدید ثبت می‌کند.",
             yesText: "اصلاح کن",
