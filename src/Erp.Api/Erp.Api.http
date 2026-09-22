@@ -1,4 +1,4 @@
-@Erp.Api_HostAddress = http://localhost:5248
+@Erp.Api_HostAddress = http://localhost:9100
 
 GET {{Erp.Api_HostAddress}}/weatherforecast/
 Accept: application/json

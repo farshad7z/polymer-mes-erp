@@ -40,7 +40,15 @@ public sealed class AssignRoleHandler(IApplicationDbContext dbContext)
         var userRole = UserRole.Create(request.UserId, request.RoleId);
         dbContext.UserRoles.Add(userRole);
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            return Result.Failure(
+                "این نقش قبلاً به این کاربر تخصیص داده شده است.");
+        }
 
         return Result.Success();
     }

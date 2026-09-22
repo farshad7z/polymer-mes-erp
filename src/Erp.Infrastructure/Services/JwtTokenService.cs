@@ -59,13 +59,6 @@ public class JwtTokenService : ITokenService
         // مثل نحوه‌ی نمایش چند Role در بسیاری از سیستم‌های JWT دیگر).
         claims.AddRange(permissionCodes.Select(code => new Claim("permission", code)));
 
-        // چرا هر Permission یک Claim جداست (نه یک رشته‌ی واحد جدا‌شده با
-        // کاما): چون context.User.Claims در PermissionAuthorizationHandler
-        // یک لیست از Claim های مستقل با نوع "permission" را چک می‌کند —
-        // این استاندارد رایج JWT برای نمایش «مجموعه‌ای از مقادیر» است (دقیقاً
-        // مثل نحوه‌ی نمایش چند Role در بسیاری از سیستم‌های JWT دیگر).
-        claims.AddRange(permissionCodes.Select(code => new Claim("permission", code)));
-
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_signingKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 

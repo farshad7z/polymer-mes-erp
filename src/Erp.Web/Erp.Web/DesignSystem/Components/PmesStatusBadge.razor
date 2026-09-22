@@ -1,0 +1,44 @@
+﻿@* ============================================================
+   PmesStatusBadge.razor — نشانگر وضعیت با Icon + Text + Color
+   ============================================================
+   ⚠️ رفع مستقیم بخش ۷ پرامپت (Accessibility):
+   «وضعیت‌ها فقط وابسته به رنگ نباشند — Icon + Text + Color».
+
+   چرا Icon + Text مهم است:
+   کاربران با کوررنگی (Color Blindness) نمی‌توانند رنگ سبز/قرمز
+   را تشخیص دهند. Icon و Text، اطلاعات را بدون وابستگی به رنگ
+   منتقل می‌کنند.
+   ============================================================ *@
+
+<MudChip T="string" Size="Size.Small" Color="@GetColor()" Icon="@GetIcon()">
+    @Text
+</MudChip>
+
+@code {
+    /// <summary>متن نمایش‌داده‌شده در Badge.</summary>
+    [Parameter] public string Text { get; set; } = "";
+
+    /// <summary>نوع وضعیت (Success, Warning, Error, Info, Neutral).</summary>
+    [Parameter] public PmesStatusKind Kind { get; set; } = PmesStatusKind.Neutral;
+
+    // ================================================================
+    // نگاشت PmesStatusKind به Color و Icon
+    // ================================================================
+    private Color GetColor() => Kind switch
+    {
+        PmesStatusKind.Success => Color.Success,
+        PmesStatusKind.Warning => Color.Warning,
+        PmesStatusKind.Error => Color.Error,
+        PmesStatusKind.Info => Color.Info,
+        _ => Color.Default
+    };
+
+    private string GetIcon() => Kind switch
+    {
+        PmesStatusKind.Success => Icons.Material.Filled.CheckCircle,
+        PmesStatusKind.Warning => Icons.Material.Filled.WarningAmber,
+        PmesStatusKind.Error => Icons.Material.Filled.Cancel,
+        PmesStatusKind.Info => Icons.Material.Filled.Info,
+        _ => Icons.Material.Filled.Circle
+    };
+}

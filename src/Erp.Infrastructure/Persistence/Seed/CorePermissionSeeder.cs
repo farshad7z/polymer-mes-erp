@@ -110,23 +110,43 @@ public static class CorePermissionSeeder
     /// </remarks>
     public static async Task SeedAsync(ErpDbContext dbContext, CancellationToken cancellationToken = default)
     {
-        var permissionsToAdd = new List<Permission>();
-
-        foreach (var (code, module, description) in CorePermissions)
+        try
         {
-            var exists = await dbContext.Permissions.AnyAsync(p => p.Code == code, cancellationToken);
-            if (!exists)
+            var permissionsToAdd = new List<Permission>();
+
+            foreach (var (code, module, description) in CorePermissions)
             {
-                var permission = Permission.Create(code, module, description);
-                permissionsToAdd.Add(permission);
+                var exists = await dbContext.Permissions.AnyAsync(p => p.Code == code, cancellationToken);
+                if (!exists)
+                {
+                    var permission = Permission.Create(code, module, description);
+                    permissionsToAdd.Add(permission);
+                }
+            }
+
+            // اگر Permission جدیدی برای افزودن وجود داشت، آن‌ها را یک‌جا اضافه و ذخیره می‌کنیم
+            if (permissionsToAdd.Count != 0)
+            {
+                await dbContext.Permissions.AddRangeAsync(permissionsToAdd, cancellationToken);
+                await dbContext.SaveChangesAsync(cancellationToken);
             }
         }
-
-        // اگر Permission جدیدی برای افزودن وجود داشت، آن‌ها را یک‌جا اضافه و ذخیره می‌کنیم
-        if (permissionsToAdd.Count != 0)
+        catch (DbUpdateException dbEx)
         {
-            await dbContext.Permissions.AddRangeAsync(permissionsToAdd, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            // خطای مربوط به دیتابیس (مانند نقض Unique Constraint)
+            // لاگ خطا با استفاده از Console یا سیستم لاگ
+            Console.WriteLine($"خطای دیتابیس در Seed کردن Permissionها: {dbEx.Message}");
+            if (dbEx.InnerException != null)
+                Console.WriteLine($"جزئیات بیشتر: {dbEx.InnerException.Message}");
+
+            // پرتاب مجدد خطا برای اینکه لایه‌ی بالاتر از وقوع خطا مطلع شود
+            throw;
+        }
+       catch (Exception ex)
+        {
+            // سایر خطاها (مانند مشکل در ایجاد Permission)
+            Console.WriteLine($"خطای غیرمنتظره در Seed کردن Permissionها: {ex.Message}");
+            throw;
         }
     }
 }

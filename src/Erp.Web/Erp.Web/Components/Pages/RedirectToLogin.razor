@@ -1,14 +1,50 @@
-﻿@inject NavigationManager Navigation
+﻿@* ============================================================
+   کامپوننت: RedirectToLogin.razor
+   ============================================================
+   هدایت کاربر ناشناس به صفحه‌ی ورود.
+
+   ⚠️ نکته‌ی مهم: این کامپوننت @rendermode اختصاصی ندارد!
+   ------------------------------------------------------------
+   چون این کامپوننت داخل Home.razor (که خودش InteractiveServer
+   با prerender: false است) رندر می‌شود، به‌طور خودکار در همان
+   حالت Interactive اجرا می‌شود. افزودن @rendermode دوباره
+   به این کامپوننت، نه‌تنها لازم نیست، بلکه می‌تواند باعث
+   رفتار نامشخص و ناسازگاری با والد شود.
+
+   📌 قانون کلی در Blazor Web App:
+   @rendermode فقط در بالاترین سطح یک صفحه (Page) تنظیم می‌شود؛
+   کامپوننت‌های فرزند به‌طور خودکار همان حالت را به ارث می‌برند.
+
+   ⚠️ چرا OnAfterRender (نه OnInitialized):
+   ------------------------------------------------------------
+   در حالت Interactive (که حالا داریم)، OnInitialized ممکن
+   است قبل از اتصال کامل SignalR اجرا شود. OnAfterRender
+   تضمین می‌کند که ریدایرکت فقط پس از رندر واقعی (و در حالت
+   Interactive، پس از اتصال SignalR) انجام شود.
+
+   ⚠️ چرا flag _redirected:
+   OnAfterRender ممکن است چندین بار اجرا شود. flag تضمین
+   می‌کند فقط یک بار ریدایرکت کنیم.
+   ============================================================ *@
+
+@inject NavigationManager Navigation
 
 @code {
-    protected override void OnInitialized()
+    /// <summary>
+    /// پرچم محافظ برای جلوگیری از ریدایرکت تکراری.
+    /// </summary>
+    private bool _redirected;
+
+    /// <summary>
+    /// اجرای ریدایرکت به صفحه‌ی ورود، پس از رندر واقعی کامپوننت.
+    /// </summary>
+    protected override void OnAfterRender(bool firstRender)
     {
-        // چرا ReturnUrl به Query String اضافه می‌شود: تا بعد از لاگین موفق،
-        // کاربر بتواند به همان صفحه‌ای که در ابتدا قصد دیدنش را داشت
-        // برگردد، نه اینکه همیشه به صفحه اصلی (/) پرتاب شود — این یک بهبود
-        // اختیاری برای آینده است؛ فعلاً Login.razor این پارامتر را نمی‌خواند،
-        // ولی زیرساختش همینجا آماده می‌شود.
-        var returnUrl = Uri.EscapeDataString(Navigation.ToBaseRelativePath(Navigation.Uri));
-        Navigation.NavigateTo($"/login?returnUrl={returnUrl}", forceLoad: true);
+        if (firstRender && !_redirected)
+        {
+            _redirected = true;
+            var returnUrl = Uri.EscapeDataString(Navigation.ToBaseRelativePath(Navigation.Uri));
+            Navigation.NavigateTo($"/login?returnUrl={returnUrl}", forceLoad: true);
+        }
     }
 }

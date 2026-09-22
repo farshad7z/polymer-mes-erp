@@ -34,7 +34,16 @@ public sealed class CreateRoleHandler(IApplicationDbContext dbContext)
         var role = Role.Create(request.Name, isSystemRole: false);
         dbContext.Roles.Add(role);
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // همان الگوی CreateProduct: AnyAsync alone در برابر race کافی نیست.
+            return Result<CreateRoleResponse>.Failure(
+                "نقشی با این نام قبلاً در شرکت شما ثبت شده است.");
+        }
 
         return Result<CreateRoleResponse>.Success(new CreateRoleResponse(role.Id, role.Name));
     }

@@ -1,5 +1,6 @@
 ﻿using Erp.Application.Common.Interfaces;
 using Erp.Application.Common.Models;
+using Erp.Application.Features.Inventory.Common.Interfaces;
 using Erp.Domain.Entities.Inventory;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -47,7 +48,8 @@ namespace Erp.Application.Features.Inventory.Stock.AdjustStock;
 /// </remarks>
 public sealed class AdjustStockHandler(
     IApplicationDbContext dbContext,
-    IResourceAccessChecker resourceAccessChecker)
+    IResourceAccessChecker resourceAccessChecker,
+     IStockLevelQueryService stockLevelQueryService)
     : IRequestHandler<AdjustStockCommand, Result>
 {
     /// <summary>
@@ -144,10 +146,12 @@ public sealed class AdjustStockHandler(
 
         // ================================================================
         // مرحله ۳: اگر عملیات کاهشی است، کفایت موجودی را بررسی کن
-        // ================================================================
+        // ================================================================ 
         if (!request.IsIncrease)
         {
-            var currentStock = await CalculateCurrentStockAsync(
+            // ⚠️ رفع تکرار کد این گفتگو: به‌جای متد خصوصی محلی،
+            // حالا از سرویس مشترک IStockLevelQueryService استفاده می‌شود.
+            var currentStock = await stockLevelQueryService.GetCurrentStockAsync(
                 request.ProductId,
                 request.WarehouseId,
                 cancellationToken);
@@ -187,17 +191,4 @@ public sealed class AdjustStockHandler(
         return Result.Success();
     }
 
-    /// <summary>
-    /// چرا این متد الان مستقیم SumAsync می‌زند (نه fetch-then-calculate در
-    /// حافظه): طبق رفع ریسک این گفتگو، این هم یه بهبود Performance اضافه‌ست
-    /// — دیگه نیازی نیست همه رکوردهای (MovementType, Quantity) رو به حافظه
-    /// بیاریم و بعد Sum بزنیم؛ خود PostgreSQL این SUM رو مستقیم و بهینه انجام می‌ده.
-    /// </summary>
-    private async Task<decimal> CalculateCurrentStockAsync(
-        Guid productId, Guid warehouseId, CancellationToken cancellationToken)
-    {
-        return await dbContext.StockMovements
-            .Where(m => m.ProductId == productId && m.WarehouseId == warehouseId)
-            .SumAsync(m => m.SignedQuantity, cancellationToken);
-    }
 }

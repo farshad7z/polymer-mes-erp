@@ -1,0 +1,42 @@
+﻿@* ============================================================
+   PmesPageHeader.razor — کامپوننت استاندارد هدر صفحه
+   ============================================================
+   طبق بخش ۱۹ پرامپت Design System: Page Pattern.
+
+   چرا این کامپوننت (نه تکرار MudText+MudStack تو هر صفحه):
+   طبق بخش ۱۴ پرامپت — یه Wrapper با ارزش واقعی، چون این الگو
+   (عنوان + توضیح + دکمه‌ی اصلی) تقریباً رو هر صفحه‌ی مدیریتی
+   پروژه عیناً تکرار شده.
+   ============================================================ *@
+
+<MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Start" Class="mb-6">
+    @* ============================================================
+       بخش چپ (در RTL: راست): عنوان + توضیحات
+       ============================================================ *@
+    <MudStack Spacing="1">
+        <MudText Typo="Typo.h4">@Title</MudText>
+        @if (!string.IsNullOrWhiteSpace(Description))
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary">@Description</MudText>
+        }
+    </MudStack>
+
+    @* ============================================================
+       بخش راست (در RTL: چپ): محتوای دلخواه (معمولاً دکمه)
+       ============================================================ *@
+    @if (ChildContent is not null)
+    {
+        <div>@ChildContent</div>
+    }
+</MudStack>
+
+@code {
+    /// <summary>عنوان صفحه (مثلاً «مدیریت کالاها»).</summary>
+    [Parameter] public string Title { get; set; } = "";
+
+    /// <summary>توضیحات اختیاری زیر عنوان.</summary>
+    [Parameter] public string? Description { get; set; }
+
+    /// <summary>محتوای دلخواه (معمولاً دکمه‌ی اصلی صفحه).</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

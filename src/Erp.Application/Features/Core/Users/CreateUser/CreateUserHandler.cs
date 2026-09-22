@@ -99,7 +99,15 @@ public sealed class CreateUserHandler(
         // چرا SaveChanges اول لازم است (قبل از ساخت UserRole ها): تا
         // user.Id واقعاً توسط دیتابیس/Interceptor تثبیت شده باشد، پیش از
         // این‌که به‌عنوان Foreign Key در جدول واسط استفاده شود.
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            return Result<CreateUserResponse>.Failure(
+                "این نام کاربری قبلاً استفاده شده است.");
+        }
 
         foreach (var roleId in request.RoleIds)
         {
@@ -107,7 +115,15 @@ public sealed class CreateUserHandler(
             dbContext.UserRoles.Add(userRole);
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            return Result<CreateUserResponse>.Failure(
+                "این نام کاربری قبلاً استفاده شده است.");
+        }
 
         return Result<CreateUserResponse>.Success(new CreateUserResponse(user.Id, user.Username));
     }

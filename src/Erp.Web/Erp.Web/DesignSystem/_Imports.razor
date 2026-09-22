@@ -1,0 +1,35 @@
+﻿@* ============================================================
+   _Imports.razor — DesignSystem
+   ============================================================
+   این فایل، using های مشترک برای تمام کامپوننت‌های Razor
+   واقع در پوشه‌ی DesignSystem و زیرپوشه‌های آن را تعریف می‌کند.
+
+   چرا این فایل لازم است؟
+   ============================================================
+   فایل _Imports.razor سراسری (در ریشه‌ی Erp.Web/Components/)
+   فقط برای فایل‌های Razor هم‌سطح یا زیرپوشه‌های خودش اعمال
+   می‌شود. فایل‌های DesignSystem/Components خارج از دامنه‌ی
+   آن هستند و نیاز به using های مستقل دارند.
+
+   ⚠️ نکته‌ی مهم: اگر فایل _Imports.razor در ریشه‌ی Erp.Web
+   (نه در Components/) داشته باشید، این فایل جدید هم زیر دامنه‌ی
+   آن خواهد بود و شاید نیازی به این فایل نباشد. اما برای
+   اطمینان و انسجام، تعریف صریح آن توصیه می‌شود.
+   ============================================================ *@
+
+@* --- MudBlazor --- *@
+@using MudBlazor
+
+@* --- .NET Common Namespaces --- *@
+@using System
+@using System.Collections.Generic
+@using System.Linq
+@using System.Threading.Tasks
+
+@* --- ASP.NET Core Components --- *@
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+
+@* --- Project Namespaces --- *@
+@using Erp.Web.DesignSystem.Components
+@using Erp.Web.DesignSystem.Theme

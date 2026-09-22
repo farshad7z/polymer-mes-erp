@@ -3,12 +3,14 @@ using Erp.Api.Middleware;
 using Erp.Application;
 using Erp.Application.Common.Behaviors;
 using Erp.Application.Common.Interfaces;
-using Erp.Shared.Authorization;
+using Erp.Application.Features.Inventory.Common.Interfaces;
 using Erp.Infrastructure.Licensing;
 using Erp.Infrastructure.Persistence;
 using Erp.Infrastructure.Persistence.Interceptors;
 using Erp.Infrastructure.Persistence.Seed;
 using Erp.Infrastructure.Services;
+using Erp.Infrastructure.Services.Inventory;
+using Erp.Shared.Authorization;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -59,6 +61,13 @@ builder.Services.AddScoped<ICurrentUserService, JwtCurrentUserService>();
 builder.Services.AddScoped<IPasswordHasher, BCryptPasswordHasher>();
 builder.Services.AddScoped<ITokenService, JwtTokenService>();
 
+// ============================================================================
+// ثبت سرویس‌های Infrastructure
+// ============================================================================
+// ⚠️ سرویس مشترک محاسبه‌ی موجودی — Extract شده از ۴+ Handler
+builder.Services.AddScoped<IStockLevelQueryService, StockLevelQueryService>();
+
+
 // چرا این دو سرویس تا الان ثبت نشده بودند (رفع یک Gap): ILicenseValidationService
 // و LicenseTokenValidator که برای صفحه‌ی /license ساختیم، هرگز در DI Container
 // ثبت نشده بودند — بدون این خطوط، ApplyLicenseHandler موقع اجرا با خطای
@@ -74,10 +83,21 @@ builder.Services.AddMemoryCache();
 // =================================================================
 builder.Services.AddDbContext<ErpDbContext>((serviceProvider, options) =>
 {
+    // ⚠️ اصلاح این گفتگو: EnableRetryOnFailure() حذف شد. چرا: این پروژه
+    // از قبل یک مکانیزم Retry اختصاصی و کامل‌تر دارد (TransactionBehavior،
+    // که مخصوص تعارض Serializable با تراکنش دستی طراحی شده). NpgsqlRetryingExecutionStrategy
+    // (که این خط فعالش می‌کرد) با تراکنش دستی (BeginTransactionAsync در
+    // TransactionBehavior/ErpDbContext) ذاتاً ناسازگار است — چون اگر یک
+    // خطای شبکه‌ی گذرا وسط یک تراکنش دستی رخ دهد و EF Core خودکار کل
+    // Connection را از نو تلاش کند، تراکنش از حالت معتبر خارج می‌شود؛ به
+    // همین دلیل خود EF Core عمداً یک Exception صریح می‌دهد به‌جای اجازه‌ی
+    // یک رفتار مبهم/خطرناک. طبق اصل «از Overengineering دوری کن» که در
+    // کل این پروژه رعایت شده، داشتن دو مکانیزم Retry مستقل و ناسازگار
+    // بی‌فایده است — همان یکی که داریم (TransactionBehavior) کافی است.
     options.UseNpgsql(
-        builder.Configuration.GetConnectionString("DefaultConnection"),
-        npgsqlOptions => npgsqlOptions.EnableRetryOnFailure()
-    );
+        builder.Configuration.GetConnectionString("DefaultConnection"));
+        //npgsqlOptions => npgsqlOptions.EnableRetryOnFailure()
+
     options.AddInterceptors(
         serviceProvider.GetRequiredService<AuditableEntitySaveChangesInterceptor>()
     );
@@ -145,11 +165,61 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<ErpDbContext>();
-    await CorePermissionSeeder.SeedAsync(dbContext);
-    await InventoryPermissionSeeder.SeedAsync(dbContext);
-    // ⬅️ این خط جدید، همیشه آخرین قدم Seed باشد — بعد از این‌که تمام
-    // Permission های تمام ماژول‌ها (فعلی و آینده) Seed شدند.
-    await SystemRolePermissionSyncer.SyncAsync(dbContext);
+    var startupLogger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+
+    try
+    {
+        await CorePermissionSeeder.SeedAsync(dbContext);
+        await InventoryPermissionSeeder.SeedAsync(dbContext);
+        // ⬅️ این خط جدید، همیشه آخرین قدم Seed باشد — بعد از این‌که تمام
+        // Permission های تمام ماژول‌ها (فعلی و آینده) Seed شدند.
+        await SystemRolePermissionSyncer.SyncAsync(dbContext);
+    }
+    // ⚠️ اصلاح این گفتگو: تشخیص صریح «دیتابیس در دسترس نیست» به‌جای اجازه
+    // دادن به یک RetryLimitExceededException خام برای رسیدن به کاربر.
+    // چرا بررسی زنجیره‌ی InnerException لازم است: خود Exception بیرونی
+    // (RetryLimitExceededException) فقط می‌گوید «تلاش‌ها تمام شد»، نه
+    // «چرا» — علت واقعی (SocketException: Connection Refused) داخل
+    // لایه‌های InnerException قرار دارد.
+    catch (Exception ex) when (IsDatabaseUnreachable(ex))
+    {
+        // چرا LogCritical (نه LogError): این یک خطای متوقف‌کننده‌ی کل
+        // برنامه است، نه یک خطای قابل‌نادیده‌گرفتن در یک درخواست.
+        startupLogger.LogCritical(
+            "❌ امکان اتصال به دیتابیس PostgreSQL وجود ندارد. " +
+            "لطفاً مطمئن شوید Container دیتابیس در حال اجراست (دستور: docker compose up -d) " +
+            "و ConnectionString در appsettings.Development.json با پورت واقعی هماهنگ است. " +
+            "جزئیات فنی: {ErrorMessage}", ex.InnerException?.Message ?? ex.Message);
+
+        // چرا Environment.Exit(1) (نه اجازه‌دادن به ادامه‌ی اجرا): یک ERP
+        // که Permission های پایه‌اش Seed نشده، در وضعیتی نیمه‌کاره و
+        // غیرقابل‌اعتماد بالا می‌آید (مثلاً هیچ Authorization ای درست کار
+        // نمی‌کند) — بهتر است برنامه اصلاً بالا نیاید و پیام واضح بدهد، تا
+        // این‌که در حالت خراب اجرا شود و بعداً خطاهای مبهم‌تر تولید کند.
+        Environment.Exit(1);
+    }
+}
+
+// این متد کمکی رو یه‌جای مناسب (مثلاً همون Program.cs یا یه فایل Helper) اضافه کن:
+
+/// <summary>
+/// تشخیص می‌دهد آیا یک Exception ریشه در عدم دسترسی به دیتابیس دارد
+/// (نه یک خطای Business دیگر مثل نقض Constraint).
+/// </summary>
+static bool IsDatabaseUnreachable(Exception ex)
+{
+    // چرا زنجیره‌ی InnerException پیمایش می‌شود (نه فقط نوع بیرونی‌ترین
+    // Exception): EF Core/Npgsql معمولاً خطای واقعی شبکه را چند لایه پایین‌تر
+    // (داخل NpgsqlException یا SocketException) پنهان می‌کنند.
+    var current = ex;
+    while (current is not null)
+    {
+        if (current is Npgsql.NpgsqlException || current is System.Net.Sockets.SocketException)
+            return true;
+
+        current = current.InnerException;
+    }
+    return false;
 }
 
 if (app.Environment.IsDevelopment())

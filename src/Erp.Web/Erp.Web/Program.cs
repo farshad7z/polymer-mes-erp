@@ -1,7 +1,4 @@
-﻿// ================================================================
-// اضافه کردن فضای نام برای Authorization مبتنی بر Permission
-// ================================================================
-using Erp.Shared.Authorization;
+﻿using Erp.Shared.Authorization;
 using Erp.Web.Components;
 using Erp.Web.Features.Core.Licensing;
 using Erp.Web.Features.Core.Roles;
@@ -15,140 +12,163 @@ using System.Globalization;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ================================================================
-// تنظیمات فرهنگ (Culture) برای پشتیبانی از فرمت فارسی
-// ================================================================
-// چرا این تنظیم لازم است (پاسخ به درخواست «همه چیز فارسی بشه»): بدون
-// تنظیم صریح CultureInfo، فرمت پیش‌فرض تاریخ/عدد (مثلاً در MudTable که
-// context.AppliedAt.ToString(...) صدا می‌زند، یا در خود Blazor DataAnnotations)
-// از فرهنگ سیستم‌عامل سرور می‌آید که ممکن است en-US باشد — این تنظیم صریح
-// تضمین می‌کند صرف‌نظر از تنظیمات سرور، همیشه فرمت فارسی/ایرانی استفاده شود.
+// ============================================================================
+// 1. تنظیمات فرهنگ محلی (Localization & Culture)
+// ============================================================================
+// تنظیم فرهنگ پیش‌فرض به فارسی (fa-IR) جهت یکسان‌سازی فرمت تاریخ، اعداد و 
+// اعتبارسنجی‌های DataAnnotations در سطح سرور و کلاینت (به‌ویژه در کامپوننت‌های MudBlazor).
 var supportedCulture = new CultureInfo("fa-IR");
 CultureInfo.DefaultThreadCurrentCulture = supportedCulture;
 CultureInfo.DefaultThreadCurrentUICulture = supportedCulture;
 
-// ================================================================
-// ثبت سرویس‌های Blazor (Razor Components)
-// ================================================================
+// ============================================================================
+// 2. ثبت سرویس‌های اصلی Blazor و رابط کاربری (UI & Framework Services)
+// ============================================================================
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents()
-    .AddInteractiveWebAssemblyComponents(); // طبق Render Mode Auto سند ۱
+    .AddInteractiveWebAssemblyComponents();
 
-// ================================================================
-// ثبت سرویس‌های UI (MudBlazor)
-// ================================================================
+// ثبت سرویس‌های کتابخانه MudBlazor برای مدیریت کامپوننت‌های UI
 builder.Services.AddMudServices();
 
-// ================================================================
-// ثبت HttpClient برای ارتباط با Erp.Api
-// ================================================================
-// چرا BaseAddress اینجا از appsettings خوانده می‌شود (نه Hardcode):
-// آدرس API بین محیط توسعه محلی و Production متفاوت خواهد بود.
+// ============================================================================
+// 3. پیکربندی زیرساخت ارتباطی (HTTP Clients)
+// ============================================================================
+// ثبت سرویس ارتباط با API مرکزی با خواندن آدرس پایه از تنظیمات برنامه
 builder.Services.AddHttpClient<ErpApiClient>(client =>
 {
     client.BaseAddress = new Uri(
-        builder.Configuration["ErpApi:BaseUrl"] ?? "https://localhost:7000");
+        builder.Configuration["ErpApi:BaseUrl"] ?? "http://localhost:9100");
 });
 
-// ================================================================
-// ثبت سرویس‌های Authentication و Authorization
-// ================================================================
-
-// --- Authentication State ---
+// ============================================================================
+// 4. ثبت سرویس‌های احراز هویت و مجوز دسترسی (Auth & Permissions)
+// ============================================================================
+// مدیریت توکن‌ها و وضعیت احراز هویت کاربر
 builder.Services.AddScoped<IAuthTokenStore, ProtectedLocalStorageTokenStore>();
 builder.Services.AddScoped<CustomAuthenticationStateProvider>();
-builder.Services.AddScoped<IInventoryService, InventoryService>();
-
-// چرا این خط لازم است (استاندارد رسمی Blazor): تا خود فریمورک بداند وقتی
-// یک کامپوننت AuthenticationStateProvider را (به‌صورت نوع پایه) درخواست
-// می‌کند، دقیقاً کدام پیاده‌سازی را بدهد.
 builder.Services.AddScoped<AuthenticationStateProvider>(
     provider => provider.GetRequiredService<CustomAuthenticationStateProvider>());
 
-// --- Authorization مبتنی بر Permission (طبق سند ۲، بخش ۸) ---
-// ⚠️ این دو خط برای فعال‌سازی سیستم Authorization مبتنی بر Permission
-// در Erp.Web ضروری هستند. بدون آن‌ها، <AuthorizeView Policy="..."> و
-// [Authorize(Policy = "...")] کار نمی‌کنند.
-//
-// چرا این کد عیناً مثل Erp.Api است (بدون تغییر):
-// PermissionAuthorizationHandler فقط ClaimsPrincipal کاربر را می‌خواند
-// (نه دیتابیس)، و ClaimsPrincipal در Erp.Web از همان JWT (که
-// CustomAuthenticationStateProvider decode می‌کند) می‌آید که شامل همان
-// permission Claimهاست — پس این منطق بدون هیچ تغییری، عیناً در Erp.Web
-// هم درست کار می‌کند.
+
+// ثبت سرویس‌های پایه احراز هویت ASP.NET Core (الزامی برای مدهای امنیتی)
+// 🛠️ اصلاح این خط: تعیین یک طرح پیش‌فرض برای جلوگیری از خطای No authenticationScheme was specified
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultAuthenticateScheme = "CustomCookieOrBearer";
+    options.DefaultChallengeScheme = "CustomCookieOrBearer";
+})
+.AddCookie("CustomCookieOrBearer", options =>
+{
+    // ================================================================
+    // ⚠️ رفع باگ حیاتی — تفکیک رفتار API از صفحات Blazor
+    // ================================================================
+    // این کد قلب مشکل «NotFound به‌جای Login» در Blazor است.
+    //
+    // چرا این تفکیک ضروری است:
+    //
+    // • برای API (/api/*):
+    //   درخواست‌ها از Fetch/XHR می‌آیند. کلاینت خودش می‌داند
+    //   با 401 چه کند (رفرش توکن، نمایش خطا، هدایت به Login).
+    //   پس برگرداندن 401 درست است.
+    //
+    // • برای صفحات Blazor (بقیه مسیرها):
+    //   درخواست از مرورگر کاربر می‌آید که نمی‌داند با 401 چه کند.
+    //   اگر 401 برگردانیم، Middleware زیر (UseStatusCodePages)
+    //   آن را به /not-found هدایت می‌کند و کاربر صفحه‌ی
+    //   «یافت نشد» می‌بیند به‌جای فرم Login.
+    //
+    // راه‌حل: برای صفحات Blazor، ریدایرکت HTTP 302 به /login
+    // با پارامتر returnUrl انجام می‌شود.
+    //
+    // ⚠️ این تغییر با هیچ‌کدام از تغییرات قبلی (حذف
+    // BlazorDisableThrowNavigationException، prerender: false،
+    // @rendermode InteractiveServer) تداخل ندارد — همه‌ی آن‌ها
+    // لازم بودند ولی کافی نبودند. این تکه‌ی گم‌شده‌ی پازل است.
+    // ================================================================
+    options.Events.OnRedirectToLogin = context =>
+    {
+        // بررسی اینکه درخواست به API است یا صفحه‌ی Blazor
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            // ============================================================
+            // مسیر API → کد 401 (رفتار استاندارد REST)
+            // ============================================================
+            // کلاینت (ErpApiClient) خودش 401 را می‌گیرد و توکن را
+            // رفرش می‌کند یا کاربر را به Login هدایت می‌کند.
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        }
+        else
+        {
+            // ============================================================
+            // مسیر صفحه‌ی Blazor → ریدایرکت HTTP 302 به Login
+            // ============================================================
+            // این رفتار درست برای مرورگر است: کاربر به‌جای دیدن
+            // صفحه‌ی NotFound، مستقیم به فرم Login می‌رود.
+            var returnUrl = Uri.EscapeDataString(
+                context.Request.Path + context.Request.QueryString);
+            context.Response.Redirect($"/login?returnUrl={returnUrl}");
+        }
+
+        return Task.CompletedTask;
+    };
+});
+
+// مکانیزم ارزیابی دسترسی مبتنی بر سطح دسترسی (Permission-based Authorization)
 builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
 builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
-
-// این خط از قبل وجود دارد و دست نخورده می‌ماند:
 builder.Services.AddAuthorizationCore();
 
-// --- Cascade Authentication State برای کل برنامه ---
+// فعال‌سازی حالت آبشاری (Cascading) برای دسترسی به State کاربر در کامپوننت‌ها
 builder.Services.AddCascadingAuthenticationState();
 
-// ================================================================
-// ثبت سرویس‌های Business (Features)
-// ================================================================
+// ============================================================================
+// 5. ثبت سرویس‌های تجاری ماژول‌ها (Business Features)
+// ============================================================================
 builder.Services.AddScoped<IRoleService, RoleService>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<ILicensingService, LicensingService>();
+builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddScoped<IThemeModeStore, ProtectedLocalStorageThemeModeStore>();
 
-// ================================================================
-// ساخت و پیکربندی Pipeline درخواست‌های HTTP
-// ================================================================
 var app = builder.Build();
 
-// ================================================================
-// Middleware Pipeline
-// ================================================================
+// ============================================================================
+// 6. پیکربندی خط لوله درخواست‌های HTTP (Middleware Pipeline)
+// ============================================================================
 
-// --- محیط Development ---
 if (app.Environment.IsDevelopment())
 {
     app.UseWebAssemblyDebugging();
 }
 else
 {
+    // مدیریت متمرکز خطاها در محیط عملیاتی و فعال‌سازی HSTS
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
-    // مقدار پیش‌فرض HSTS 30 روز است. در صورت نیاز می‌توانید این مقدار را تغییر دهید.
     app.UseHsts();
 }
 
-// --- مدیریت خطاهای Status Code (مانند 404) ---
+// مدیریت کدهای وضعیت HTTP (مانند بازنویسی مسیر خطاهای 404)
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 
-// --- HSTS و Redirection به HTTPS ---
+// هدایت خودکار ترافیک HTTP به HTTPS
 app.UseHttpsRedirection();
 
-// --- محافظت در برابر حملات CSRF (برای فرم‌های Blazor) ---
-app.UseAntiforgery();
-
-// --- ارائه فایل‌های استاتیک (wwwroot) ---
+// ارائه فایل‌های استاتیک پوشه wwwroot
 app.MapStaticAssets();
 
-// --- نقشه‌برداری (Mapping) کامپوننت‌های Razor ---
+// فعال‌سازی میان‌افزارهای احراز هویت و مجوز دسترسی (ترتیب این دو حیاتی است)
+app.UseAuthentication();
+app.UseAuthorization();
+
+// محافظت در برابر آسیب‌پذیری جعل درخواست بین‌سایتی (CSRF)
+app.UseAntiforgery();
+
+// ============================================================================
+// 7. نقشه‌برداری مسیر روتینگ کامپوننت‌های Blazor
+// ============================================================================
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
-    .AddInteractiveWebAssemblyRenderMode()
-    // ================================================================
-    // ⚠️ AddAdditionalAssemblies برای Erp.Web.Client
-    // ================================================================
-    // چرا این خط ممکن است لازم باشد: اگر کامپوننت‌های Blazor WebAssembly
-    // در پروژه‌ی Erp.Web.Client تعریف شده‌اند و می‌خواهید در این اپلیکیشن
-    // (Blazor Server) از آن‌ها استفاده کنید، باید اسمبلی آن‌ها را به‌صورت
-    // صریح به برنامه معرفی کنید.
-    //
-    // در پروژه‌های جدید Blazor Web App (با قالب Auto)، این خط معمولاً
-    // توسط تمپلیت به‌صورت خودکار اضافه می‌شود. اگر پروژه‌ی Erp.Web.Client
-    // دارید و از Render Mode Auto استفاده می‌کنید، این خط را فعال کنید:
-    // .AddAdditionalAssemblies(typeof(Erp.Web.Client._Imports).Assembly)
-    //
-    // در غیر این صورت (اگر فقط از Server Mode استفاده می‌کنید)،
-    // این خط را کامنت بگذارید یا حذف کنید.
-    // ================================================================
-    ;
+    .AddInteractiveWebAssemblyRenderMode();
 
-// ================================================================
-// اجرای برنامه
-// ================================================================
 app.Run();

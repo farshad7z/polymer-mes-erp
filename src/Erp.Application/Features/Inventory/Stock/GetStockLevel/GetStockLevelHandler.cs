@@ -1,100 +1,49 @@
 ﻿using Erp.Application.Common.Interfaces;
 using Erp.Application.Common.Models;
-using Erp.Domain.Entities.Inventory;
+using Erp.Application.Features.Inventory.Common.Interfaces;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace Erp.Application.Features.Inventory.Stock.GetStockLevel;
 
-
 /// <summary>
-/// پردازشگر (Handler) برای <see cref="GetStockLevelQuery"/> که موجودی لحظه‌ای
-/// یک کالا را در انبار مشخص محاسبه و بازمی‌گرداند.
+/// پردازشگر <see cref="GetStockLevelQuery"/> — محاسبه‌ی موجودی لحظه‌ای یک
+/// کالا در یک انبار از جمع <c>StockMovement.SignedQuantity</c>.
 /// </summary>
 /// <remarks>
-/// <para><b>جریان اجرا (Flow):</b></para>
-/// <list type="number">
-/// <item>بررسی دسترسی خواندن کاربر به انبار هدف (<see cref="IResourceAccessChecker"/>)</item>
-/// <item>بارگذاری تمام تراکنش‌های موجودی مربوط به (Product, Warehouse) از دیتابیس</item>
-/// <item>محاسبهٔ موجودی خالص با استفاده از <see cref="StockLevelCalculator"/></item>
-/// <item>بازگرداندن موجودی به‌عنوان نتیجه</item>
-/// </list>
-/// <para/>
-/// <b>سناریوهای موفق (Success Scenarios):</b>
-/// <list type="bullet">
-/// <item>نمایش موجودی یک کالا در انبار اصلی برای تأیید موجودی قبل از ثبت سفارش فروش.</item>
-/// <item>بررسی موجودی در انبار فروشگاهی برای پاسخ به مشتری دربارهٔ در دسترس بودن کالا.</item>
-/// <item>استفاده در داشبورد مدیریتی برای نمایش وضعیت موجودی لحظه‌ای.</item>
-/// </list>
-/// <para/>
-/// <b>سناریوهای خطا (Error Scenarios):</b>
-/// <list type="bullet">
-/// <item><b>عدم دسترسی به انبار:</b> کاربر مجوز خواندن روی انبار هدف را ندارد.
-/// پیام: «شما به این انبار دسترسی ندارید.»</item>
-/// <item><b>کالا وجود ندارد:</b> (اختیاری) در صورت نیاز به اعتبارسنجی وجود کالا،
-/// می‌توان در Handler بررسی کرد. در پیاده‌سازی فعلی، در صورت عدم وجود کالا،
-/// موجودی صفر بازگردانده می‌شود (چون هیچ تراکنشی وجود ندارد).</item>
-/// </list>
-/// <para/>
-/// <b>Edge Cases پوشش‌داده‌شده:</b>
-/// <list type="bullet">
-/// <item><b>عدم وجود تراکنش:</b> موجودی صفر بازگردانده می‌شود.</item>
-/// <item><b>فقط تراکنش‌های ورودی:</b> مجموع تمام ورودی‌ها محاسبه می‌شود.</item>
-/// <item><b>فقط تراکنش‌های خروجی:</b> مجموع منفی تمام خروجی‌ها محاسبه می‌شود.</item>
-/// <item><b>ترکیب ورودی و خروجی:</b> موجودی خالص (تفاضل) محاسبه می‌شود.</item>
-/// <item><b>تراکنش‌های تنظیم دستی (AdjustmentIn/Out):</b> به‌درستی در محاسبه لحاظ می‌شوند.</item>
-/// <item><b>تراکنش‌های انتقال (TransferIn/Out):</b> به‌درستی در محاسبه لحاظ می‌شوند.</item>
-/// <item><b>Tenant Isolation:</b> Global Query Filter به‌صورت خودکار روی
-/// <see cref="StockMovement"/> اعمال می‌شود و فقط تراکنش‌های Tenant جاری را بازمی‌گرداند.</item>
-/// </list>
-/// <para/>
-/// <b>کارایی (Performance):</b>
-/// <list type="bullet">
-/// <item>فقط دو فیلد <c>MovementType</c> و <c>Quantity</c> از دیتابیس انتخاب می‌شوند
-/// (نه کل رکورد)، که پهنای باند و مصرف حافظه را بهینه می‌کند.</item>
-/// <item>از <see cref="StockLevelCalculator"/> به‌عنوان یک تابع خالص (Pure Function)
-/// استفاده شده است که هیچ وابستگی به DbContext یا I/O ندارد و سریع اجرا می‌شود.</item>
-/// <item>کوئری با ایندکس‌های مناسب روی <c>(ProductId, WarehouseId)</c> پشتیبانی می‌شود.</item>
-/// </list>
+/// <para><b>کارکرد:</b> ابتدا دسترسی خواندن کاربر به انبار هدف بررسی می‌شود
+/// (طبق سند ۲، بخش ۷.۵)، سپس محاسبه‌ی موجودی از
+/// <see cref="IStockLevelQueryService"/> گرفته می‌شود.</para>
+/// <para><b>Edge Case:</b> نبود هیچ تراکنشی برای ترکیب (کالا، انبار) به
+/// معنای موجودی صفر است.</para>
 /// </remarks>
 public sealed class GetStockLevelHandler(
-    IApplicationDbContext dbContext,
-    IResourceAccessChecker resourceAccessChecker)
+    IResourceAccessChecker resourceAccessChecker,
+    IStockLevelQueryService stockLevelQueryService)
     : IRequestHandler<GetStockLevelQuery, Result<decimal>>
 {
-    /// <summary>
-    /// اجرای منطق دریافت موجودی لحظه‌ای.
-    /// </summary>
-    /// <param name="request">دستور (Query) حاوی شناسهٔ کالا و انبار</param>
-    /// <param name="cancellationToken">توکن لغو عملیات</param>
+    /// <param name="request">شناسه‌ی کالا و انبار مورد پرس‌وجو.</param>
+    /// <param name="cancellationToken">توکن لغو.</param>
     /// <returns>
-    /// در صورت موفقیت: <see cref="Result{T}.Success"/> با موجودی فعلی به‌صورت <see cref="decimal"/>.
-    /// در صورت شکست: <see cref="Result{T}.Failure"/> با پیام خطای مناسب.
+    /// <see cref="Result{T}.Success"/> با موجودی خالص؛ یا
+    /// <see cref="Result{T}.Failure"/> در صورت نبود دسترسی به انبار.
     /// </returns>
     public async Task<Result<decimal>> Handle(
         GetStockLevelQuery request,
         CancellationToken cancellationToken)
     {
-        // ================================================================
-        // مرحله ۱: بررسی دسترسی خواندن کاربر به انبار هدف
-        // ================================================================
-        // ⚠️ طبق سند ۲، بخش ۷.۵ (دسترسی سطح منبع):
-        // حتی Queryهای خواندنی نیز باید دسترسی کاربر را بررسی کنند تا از
-        // نشت اطلاعات (Data Leak) بین کاربران و Tenantهای مختلف جلوگیری شود.
         var hasAccess = await resourceAccessChecker.HasAccessAsync(
             ResourceType.Warehouse,
             request.WarehouseId,
-            requireWriteAccess: false, // فقط خواندن، نیاز به دسترسی نوشتن نیست
+            requireWriteAccess: false,
             cancellationToken);
 
         if (!hasAccess)
             return Result<decimal>.Failure("شما به این انبار دسترسی ندارید.");
 
-        // چرا این‌جا هم دیگه AsNoTracking + ToListAsync نیست: طبق همون منطق
-        // بالا، یه SumAsync مستقیم هم سریع‌تره هم کوتاه‌تر.
-        var balance = await dbContext.StockMovements
-            .Where(m => m.ProductId == request.ProductId && m.WarehouseId == request.WarehouseId)
-            .SumAsync(m => m.SignedQuantity, cancellationToken);
+        var balance = await stockLevelQueryService.GetCurrentStockAsync(
+            request.ProductId,
+            request.WarehouseId,
+            cancellationToken);
 
         return Result<decimal>.Success(balance);
     }

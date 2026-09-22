@@ -1,5 +1,6 @@
 ﻿using Erp.Application.Common.Interfaces;
 using Erp.Application.Common.Models;
+using Erp.Application.Features.Inventory.Common.Interfaces;
 using Erp.Domain.Entities.Inventory;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -73,7 +74,8 @@ namespace Erp.Application.Features.Inventory.Stock.ReverseTransfer;
 /// </remarks>
 public sealed class ReverseTransferHandler(
     IApplicationDbContext dbContext,
-    IResourceAccessChecker resourceAccessChecker)
+    IResourceAccessChecker resourceAccessChecker,
+     IStockLevelQueryService stockLevelQueryService)  // ⬅️ اضافه شد
     : IRequestHandler<ReverseTransferCommand, Result>
 {
     /// <summary>
@@ -102,13 +104,45 @@ public sealed class ReverseTransferHandler(
         if (firstMovement.MovementType is not (MovementType.TransferIn or MovementType.TransferOut))
             return Result.Failure("این تراکنش بخشی از یک انتقال بین انبار نیست.");
 
+
         // ================================================================
-        // مرحله ۳: پیدا کردن طرف مقابل جفت Transfer از طریق RelatedMovementId
+        // مرحله ۳: پیدا کردن طرف مقابل جفت Transfer
         // ================================================================
-        // ⚠️ نقطهٔ حیاتی: پیدا کردن طرف مقابل جفت Transfer
+        // ⚠️ رفع باگ Critical (بررسی خارجی + توافق نهایی این گفتگو):
+        //
+        // در TransferStockHandler اتصال RelatedMovementId فقط یک‌طرفه است:
+        //   • TransferIn.RelatedMovementId  = transferOut.Id
+        //   • TransferOut.RelatedMovementId = null
+        //
+        // نسخه‌ی قبلی فقط این را جستجو می‌کرد:
+        //   m.Id == firstMovement.RelatedMovementId
+        // اگر کاربر شناسه‌ی TransferOut را می‌فرستاد، Related خالی بود و همیشه
+        // «طرف مقابل یافت نشد» برمی‌گشت — در حالی که داده سالم بود.
+        //
+        // راه‌حل نهایی: Lookup دوطرفه در لایه‌ی خواندن — بدون Reflection،
+        // بدون تغییر StockMovement.Create، بدون Migration.
+        // دادهٔ قدیم و جدید هر دو پوشش داده می‌شوند.
         // ================================================================
-        var secondMovement = await dbContext.StockMovements
-            .FirstOrDefaultAsync(m => m.Id == firstMovement.RelatedMovementId, cancellationToken);
+        StockMovement? secondMovement;
+
+        if (firstMovement.RelatedMovementId.HasValue)
+        {
+            // مسیر رایج: ورودی TransferIn → لینک مستقیم به TransferOut
+            secondMovement = await dbContext.StockMovements
+                .FirstOrDefaultAsync(
+                    m => m.Id == firstMovement.RelatedMovementId.Value,
+                    cancellationToken);
+        }
+        else
+        {
+            // مسیر TransferOut: Related خالی است → رکوردی که به این Id اشاره کرده
+            secondMovement = await dbContext.StockMovements
+                .FirstOrDefaultAsync(
+                    m => m.RelatedMovementId == firstMovement.Id
+                         && (m.MovementType == MovementType.TransferIn
+                             || m.MovementType == MovementType.TransferOut),
+                    cancellationToken);
+        }
 
         if (secondMovement is null)
             return Result.Failure("طرف مقابل این انتقال یافت نشد — داده ناسازگار است.");
@@ -192,10 +226,11 @@ public sealed class ReverseTransferHandler(
         // توجه: انبار مبدأ (outMovement.WarehouseId) در برگشت افزایش می‌یابد
         // و نیازی به چک کفایت ندارد (افزایش همیشه ممکن است).
         // ================================================================
-        var destinationCurrentStock = await dbContext.StockMovements
-            .Where(m => m.ProductId == inMovement.ProductId
-                        && m.WarehouseId == inMovement.WarehouseId)
-            .SumAsync(m => m.SignedQuantity, cancellationToken);
+        //  بررسی کفایت موجودی در انبار مقصد
+        var destinationCurrentStock = await stockLevelQueryService.GetCurrentStockAsync(
+            inMovement.ProductId,
+            inMovement.WarehouseId,
+            cancellationToken);
 
         if (destinationCurrentStock < inMovement.Quantity)
             return Result.Failure(

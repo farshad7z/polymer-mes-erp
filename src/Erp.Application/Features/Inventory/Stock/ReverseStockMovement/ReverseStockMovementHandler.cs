@@ -1,5 +1,6 @@
 ﻿using Erp.Application.Common.Interfaces;
 using Erp.Application.Common.Models;
+using Erp.Application.Features.Inventory.Common.Interfaces;
 using Erp.Domain.Entities.Inventory;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -86,7 +87,8 @@ namespace Erp.Application.Features.Inventory.Stock.ReverseStockMovement;
 /// </remarks>
 public sealed class ReverseStockMovementHandler(
     IApplicationDbContext dbContext,
-    IResourceAccessChecker resourceAccessChecker)
+    IResourceAccessChecker resourceAccessChecker,
+     IStockLevelQueryService stockLevelQueryService)
     : IRequestHandler<ReverseStockMovementCommand, Result>
 {
     /// <summary>
@@ -224,7 +226,8 @@ public sealed class ReverseStockMovementHandler(
 
         if (isReductive)
         {
-            var currentStock = await CalculateCurrentStockAsync(
+            // ⚠️ رفع تکرار کد: استفاده از سرویس مشترک
+            var currentStock = await stockLevelQueryService.GetCurrentStockAsync(
                 originalMovement.ProductId,
                 originalMovement.WarehouseId,
                 cancellationToken);
@@ -268,19 +271,5 @@ public sealed class ReverseStockMovementHandler(
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return Result.Success();
-    }
-
-    /// <summary>
-    /// چرا این متد الان مستقیم SumAsync می‌زند (نه fetch-then-calculate در
-    /// حافظه): طبق رفع ریسک این گفتگو، این هم یه بهبود Performance اضافه‌ست
-    /// — دیگه نیازی نیست همه رکوردهای (MovementType, Quantity) رو به حافظه
-    /// بیاریم و بعد Sum بزنیم؛ خود PostgreSQL این SUM رو مستقیم و بهینه انجام می‌ده.
-    /// </summary>
-    private async Task<decimal> CalculateCurrentStockAsync(
-        Guid productId, Guid warehouseId, CancellationToken cancellationToken)
-    {
-        return await dbContext.StockMovements
-            .Where(m => m.ProductId == productId && m.WarehouseId == warehouseId)
-            .SumAsync(m => m.SignedQuantity, cancellationToken);
     }
 }

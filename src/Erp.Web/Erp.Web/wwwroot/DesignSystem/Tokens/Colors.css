@@ -1,0 +1,108 @@
+﻿/* ============================================================
+   Colors.css — Semantic Color Tokens
+   ============================================================
+   طبق بخش ۵ و ۶ پرامپت Design System:
+   - رنگ بر اساس مفهوم (Success/Warning/Error)، نه اسم رنگ.
+   - هر Semantic Color چهار حالت دارد (bg/border/text/icon) — طبق بخش ۶.
+
+   ⚠️ چرا این‌ها از var(--mud-palette-...) می‌خونن، نه Hex مستقیم:
+   تنها منبع حقیقت رنگ همچنان PmesLightPalette.cs/PmesDarkPalette.cs
+   است؛ این فایل فقط یک لایه‌ی نام‌گذاری معنایی روی همون مقادیر است —
+   با سوییچ Light/Dark، این مقادیر خودکار (چون از mud-palette میان)
+   عوض می‌شن، بدون نیاز به یک بلوک @media جدا.
+
+   ⚠️ اصلاح این گفتگو (سازگاری مرورگر):
+   از color-mix() با Fallback استفاده شده — مرورگرهای قدیمی‌تر که
+   color-mix را پشتیبانی نمی‌کنند، مقدار rgba() را می‌بینند.
+   ============================================================ */
+
+:root {
+    /* ================================================================
+       Brand (رنگ‌های اصلی برند)
+       ================================================================ */
+    --pmes-primary: var(--mud-palette-primary);
+    --pmes-primary-hover: var(--mud-palette-primary-darken);
+    --pmes-primary-active: var(--mud-palette-primary-darken);
+    --pmes-accent: var(--mud-palette-tertiary);
+    /* ⚠️ Accent (کهربا) هرگز به‌عنوان --pmes-accent-text برای متن معمولی
+       تعریف نشده — طبق بخش ۷ پرامپت، دقیقاً به همین دلیل که کنتراست
+       #E07A3F رو پس‌زمینه‌ی روشن کافی نیست. Amber فقط برای Background/
+       Border/Icon استفاده می‌شود، هرگز مستقیم روی رنگ متن. */
+    /* ================================================================
+       Surface & Background (سطوح و پس‌زمینه)
+       ================================================================ */
+    --pmes-bg: var(--mud-palette-background);
+    --pmes-surface: var(--mud-palette-surface);
+    --pmes-surface-hover: var(--mud-palette-action-default-hover);
+    --pmes-surface-selected: var(--mud-palette-action-selected-background);
+    /* ================================================================
+       Text (رنگ‌های متن)
+       ================================================================ */
+    --pmes-text-primary: var(--mud-palette-text-primary);
+    --pmes-text-secondary: var(--mud-palette-text-secondary);
+    --pmes-text-disabled: var(--mud-palette-text-disabled);
+    /* ================================================================
+       Border (حاشیه‌ها)
+       ================================================================ */
+    --pmes-border: var(--mud-palette-lines-default);
+    --pmes-border-strong: var(--mud-palette-lines-inputs);
+    /* ================================================================
+       Semantic: Success
+       ================================================================
+       ⚠️ طبق بخش ۷ پرامپت (Accessibility):
+       سبز Success هرگز مستقیم برای متن کوچک روی سفید استفاده نشود؛
+       برای متن، از --pmes-success-text (که خودش تیره‌تر/تندتر از رنگ
+       خام Success است) استفاده کن.
+       ================================================================ */
+    --pmes-success: var(--mud-palette-success);
+    /* Fallback برای مرورگرهای قدیمی */
+    --pmes-success-bg: rgba(63, 166, 107, 0.12);
+    --pmes-success-border: rgba(63, 166, 107, 0.4);
+    --pmes-success-text: var(--mud-palette-success-darken);
+    /* ================================================================
+       Semantic: Warning
+       ================================================================ */
+    --pmes-warning: var(--mud-palette-warning);
+    --pmes-warning-bg: rgba(232, 162, 61, 0.12);
+    --pmes-warning-border: rgba(232, 162, 61, 0.4);
+    --pmes-warning-text: var(--mud-palette-warning-darken);
+    /* ================================================================
+       Semantic: Error
+       ================================================================ */
+    --pmes-error: var(--mud-palette-error);
+    --pmes-error-bg: rgba(201, 79, 79, 0.12);
+    --pmes-error-border: rgba(201, 79, 79, 0.4);
+    --pmes-error-text: var(--mud-palette-error-darken);
+    /* ================================================================
+       Semantic: Info
+       ================================================================ */
+    --pmes-info: var(--mud-palette-info);
+    --pmes-info-bg: rgba(44, 95, 138, 0.12);
+    --pmes-info-text: var(--mud-palette-info-darken);
+    /* ================================================================
+       Semantic: Neutral (طبق بخش ۶ — پنجمین حالت درخواستی)
+       ================================================================ */
+    --pmes-neutral-bg: var(--pmes-surface-hover);
+    --pmes-neutral-border: var(--pmes-border);
+    --pmes-neutral-text: var(--pmes-text-secondary);
+}
+
+/* ============================================================
+   Progressive Enhancement: color-mix() برای مرورگرهای مدرن
+   ============================================================
+   این بلوک برای مرورگرهایی است که color-mix() را پشتیبانی می‌کنند
+   (Chrome 111+, Firefox 113+, Safari 16.2+). در این مرورگرها،
+   رنگ‌های شفاف به‌صورت خودکار بر اساس پالت اصلی محاسبه می‌شوند و
+   با سوییچ Light/Dark، رنگ‌ها به‌درستی تطبیق می‌یابند.
+   ============================================================ */
+@supports (background: color-mix(in srgb, red, blue)) {
+    :root {
+        --pmes-success-bg: color-mix(in srgb, var(--mud-palette-success) 12%, var(--pmes-surface));
+        --pmes-success-border: color-mix(in srgb, var(--mud-palette-success) 40%, var(--pmes-border));
+        --pmes-warning-bg: color-mix(in srgb, var(--mud-palette-warning) 12%, var(--pmes-surface));
+        --pmes-warning-border: color-mix(in srgb, var(--mud-palette-warning) 40%, var(--pmes-border));
+        --pmes-error-bg: color-mix(in srgb, var(--mud-palette-error) 12%, var(--pmes-surface));
+        --pmes-error-border: color-mix(in srgb, var(--mud-palette-error) 40%, var(--pmes-border));
+        --pmes-info-bg: color-mix(in srgb, var(--mud-palette-info) 12%, var(--pmes-surface));
+    }
+}

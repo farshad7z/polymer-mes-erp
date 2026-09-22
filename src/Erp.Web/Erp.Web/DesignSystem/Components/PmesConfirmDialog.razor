@@ -1,0 +1,84 @@
+﻿@* ============================================================
+   PmesConfirmDialog.razor — جایگزین استاندارد DialogService.ShowMessageBox
+   ============================================================
+   طبق بخش ۱۴ پرامپت Design System.
+
+   چرا این جایگزین ShowMessageBox شد:
+   ۱. ShowMessageBox در MudBlazor 7 ممکن است تغییر کند (API).
+   ۲. این Dialog از Severity پشتیبانی می‌کند (عملیات خطرناک با
+      رنگ Error، نه همیشه خنثی) — چیزی که ShowMessageBox پیش‌فرض
+      نداشت.
+   ۳. امکان سفارشی‌سازی کامل در آینده.
+
+   ⚠️ اصلاح این گفتگو: Title به Dialog اضافه شد.
+   ============================================================ *@
+
+<MudDialog>
+    @* ============================================================
+       عنوان Dialog — از پارامتر Title استفاده می‌کند
+       ============================================================ *@
+    <TitleContent>
+        <MudText Typo="Typo.h6">@Title</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        <MudStack Row="true" Spacing="3" AlignItems="AlignItems.Start">
+            @* آیکون بر اساس Severity *@
+            <MudIcon Icon="@GetIcon()" Color="@GetColor()" Size="Size.Large" />
+
+            @* پیام — متن اصلی Dialog *@
+            <MudStack Spacing="1">
+                <MudText Typo="Typo.body1">@Message</MudText>
+            </MudStack>
+        </MudStack>
+    </DialogContent>
+
+    <DialogActions>
+        @* دکمه‌ی انصراف — همیشه ساده *@
+        <MudButton OnClick="Cancel">@CancelText</MudButton>
+
+        @* دکمه‌ی تایید — رنگ بر اساس Severity *@
+        <MudButton Variant="Variant.Filled" Color="@GetColor()" OnClick="Confirm">
+            @ConfirmText
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>عنوان Dialog (مثلاً «تایید حذف»).</summary>
+    [Parameter] public string Title { get; set; } = "تایید عملیات";
+
+    /// <summary>پیام اصلی Dialog.</summary>
+    [Parameter] public string Message { get; set; } = "";
+
+    /// <summary>متن دکمه‌ی تایید.</summary>
+    [Parameter] public string ConfirmText { get; set; } = "تایید";
+
+    /// <summary>متن دکمه‌ی انصراف.</summary>
+    [Parameter] public string CancelText { get; set; } = "انصراف";
+
+    /// <summary>سطح اهمیت عملیات (Normal, Warning, Error).</summary>
+    [Parameter] public Severity Severity { get; set; } = Severity.Normal;
+
+    // ================================================================
+    // متدهای کمکی برای نگاشت Severity به رنگ و آیکون
+    // ================================================================
+    private Color GetColor() => Severity switch
+    {
+        Severity.Error => Color.Error,
+        Severity.Warning => Color.Warning,
+        _ => Color.Primary
+    };
+
+    private string GetIcon() => Severity switch
+    {
+        Severity.Error => Icons.Material.Filled.WarningAmber,
+        Severity.Warning => Icons.Material.Filled.Info,
+        _ => Icons.Material.Filled.HelpOutline
+    };
+
+    private void Confirm() => MudDialog.Close(DialogResult.Ok(true));
+    private void Cancel() => MudDialog.Cancel();
+}

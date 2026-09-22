@@ -99,12 +99,26 @@
                             کاربران با نقش Admin مجاز است. Warehouse Operator نمی‌تواند
                             این عملیات را انجام دهد.
                          ============================================================ -->
-                    <MudTd>
-                        @if (context.ReferenceType != "Reversal" && !context.IsReversed)
+                <MudTd>
+                    @* ============================================================
+                       ============================================================
+                       دکمه‌ی Undo فقط برای تراکنش‌های غیر-Transfer نمایش داده می‌شود.
+
+                       چرا: ReverseStockMovementHandler صراحتاً تراکنش‌های Transfer را
+                       رد می‌کند (چون به ReverseTransferCommand نیاز دارند که هنوز UI
+                       ندارد) → کاربر روی ردیف Transfer کلیک می‌کرد و به بن‌بست
+                       پیام «از ReverseTransfer استفاده کنید» می‌رسید.
+
+                       راه‌حل موقت (تا پیاده‌سازی UI کامل ReverseTransfer):
+                       مخفی‌کردن دکمه برای TransferIn/TransferOut.
+                       ============================================================ *@
+                    @if (context.ReferenceType != "Reversal"
+                         && !context.IsReversed
+                         && context.MovementType != "TransferIn"
+                         && context.MovementType != "TransferOut")
                     {
                         <AuthorizeView Policy="@Permissions.Inventory.Stock_Reverse" Context="authContext">
                             <Authorized>
-                                <!-- کامپوننت MudTooltip برای نمایش راهنما استفاده می‌شود -->
                                 <MudTooltip Text="اصلاح تراکنش (Reversal)">
                                     <MudIconButton Icon="@Icons.Material.Filled.Undo"
                                                    Size="Size.Small"
@@ -113,8 +127,8 @@
                                 </MudTooltip>
                             </Authorized>
                         </AuthorizeView>
-                        }
-                    </MudTd>
+                    }
+                </MudTd>
                 </RowTemplate>
             </MudTable>
         }

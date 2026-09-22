@@ -1,82 +1,82 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+	<!-- ============================================================
+       تنظیمات کلی پروژه
+       ============================================================ -->
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
 
-    <!-- فعال بودن Nullable Reference Types -->
-    <Nullable>enable</Nullable>
+		<!-- ============================================================
+           ⚠️ رفع باگ حیاتی — حذف BlazorDisableThrowNavigationException
+           ============================================================
+           این ویژگی در .NET 9/10 برای پروژه‌هایی طراحی شده که از
+           Response Caching یا Output Caching استفاده می‌کنند و
+           نمی‌خواهند ریدایرکت‌های Blazor، کش را خراب کنند.
 
-    <!-- فعال بودن Implicit Usings -->
-    <ImplicitUsings>enable</ImplicitUsings>
+           ولی در پروژه‌ی ما، این ویژگی فقط یک باگ جدی ایجاد می‌کرد:
+           در حالت Static SSR، وقتی RedirectToLogin سعی می‌کند با
+           Navigation.NavigateTo به /login برود، اگر این ویژگی true
+           باشد، به‌جای پرتاب استثنای ریدایرکت (که فریمورک آن را به
+           HTTP 302 تبدیل می‌کند)، بی‌صدا خنثی می‌شود.
 
-    <!-- جلوگیری از Exception مربوط به Navigation در Blazor -->
-    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
-  </PropertyGroup>
+           نتیجه: پاسخ HTTP با کد 4xx برمی‌گردد، Middleware
+           UseStatusCodePagesWithReExecute آن را به /not-found
+           هدایت می‌کند، و کاربر به‌جای فرم لاگین، «صفحه یافت نشد»
+           می‌بیند — دقیقاً همان باگی که در این گفتگو تشخیص داده شد.
 
-  <ItemGroup>
-    <None Remove="Features\Inventory\oxm0tooc.apk~" />
-  </ItemGroup>
+           🎯 چرا حذف (نه تغییر به false):
+           چون مقدار پیش‌فرض فریمورک (عدم وجود این ویژگی در csproj)
+           معادل false است — و این همان رفتاری است که ما می‌خواهیم.
+           نگه‌داشتن خط با مقدار false، فقط توضیح اضافه و شلوغی
+           ایجاد می‌کند بدون سود فنی.-->
+           <!--📌 ارجاع: Architecture-Deviations-Log.md (Redirect to Login)
+           ============================================================--> 
+		<!-- <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException> -->
+	</PropertyGroup>
 
+	<!-- ============================================================
+       رفع باگ Build — جلوگیری از کامپایل CSS/JS به‌عنوان کد C#
+       ============================================================
+       ⚠️ چرا این تنظیم کافی است (و نیازی به Content Include نیست):
+       در پروژه‌های .NET SDK، فایل‌های داخل wwwroot **به‌طور خودکار**
+       به‌عنوان Content شناسایی می‌شوند. بنابراین:
+       - ما فقط فایل‌های CSS/JS را از گروه Compile حذف می‌کنیم
+         (که باعث خطاهای CS1002/CS1003/CS1022 می‌شد).
+       - نیازی به Content Include صریح نیست — اگر اضافه کنیم،
+         خطای NETSDK1022 (Duplicate Content Items) رخ می‌دهد.
+       ============================================================ -->
+	<ItemGroup>
+		<Compile Remove="wwwroot\**\*.css" />
+		<Compile Remove="wwwroot\**\*.js" />
+	</ItemGroup>
 
-  <!-- ============================================================
+	<!-- ============================================================
+       حذف فایل‌های موقت ناخواسته
+       ============================================================ -->
+	<ItemGroup>
+		<None Remove="Features\Inventory\oxm0tooc.apk~" />
+		<None Remove="**\*.apk~" />
+		<None Remove="**\*.tmp" />
+		<None Remove="**\*.bak" />
+	</ItemGroup>
+
+	<!-- ============================================================
        NuGet Packages
        ============================================================ -->
-  <ItemGroup>
+	<ItemGroup>
+		<PackageReference Include="MudBlazor" Version="9.9.0" />
+		<PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.22.0" />
+		<PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.11" />
+	</ItemGroup>
 
-    <!--
-        MudBlazor
-        کتابخانه UI اصلی پروژه ERP
-    -->
-    <PackageReference Include="MudBlazor" Version="9.9.0" />
-
-    <!--
-        JWT
-        برای ایجاد / اعتبارسنجی توکن‌های JWT
-    -->
-    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.22.0" />
-
-    <!--
-        Blazor WebAssembly Server
-       
-        برای Hosting / Server مربوط به Client پروژه
-    -->
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.11" />
-
-  </ItemGroup>
-
-
-  <!-- ============================================================
+	<!-- ============================================================
        Project References
        ============================================================ -->
-  <ItemGroup>
-
-    <!--
-        Shared
-        DTOها، Responseها، Requestها و مدل‌های مشترک
-        بین Client و Server
-    -->
-    <ProjectReference Include="..\..\Erp.Shared\Erp.Shared.csproj" />
-
-    <!--
-        Blazor Client
-        
-        پروژه Frontend / Client
-    -->
-    <ProjectReference Include="..\Erp.Web.Client\Erp.Web.Client.csproj" />
-
-  </ItemGroup>
-
-
-  <!-- ============================================================
-       Project Folders
-       ============================================================ -->
-  <ItemGroup>
-
-    <!--
-        پوشه Shared برای Componentها / Layoutهای مشترک
-    -->
-    <Folder Include="Shared\" />
-
-  </ItemGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\..\Erp.Shared\Erp.Shared.csproj" />
+		<ProjectReference Include="..\Erp.Web.Client\Erp.Web.Client.csproj" />
+	</ItemGroup>
 
 </Project>

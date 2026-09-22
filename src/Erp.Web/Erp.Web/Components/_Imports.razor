@@ -5,8 +5,8 @@
    می‌کند که فقط در Blazor Server کار می‌کند، نه در اجرای WASM. اگر
    روزی IAuthTokenStore دومودی شد (طبق مسیر آینده‌ی همان لاگ)، این
    Convention باید بازبینی شود. *@
-   
- @using System.ComponentModel.DataAnnotations
+@using static Microsoft.AspNetCore.Components.Web.RenderMode
+@using System.ComponentModel.DataAnnotations
 @using System.Net.Http
 @using System.Net.Http.Json
 @using Microsoft.AspNetCore.Authorization

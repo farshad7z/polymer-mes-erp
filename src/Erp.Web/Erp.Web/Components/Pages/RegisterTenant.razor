@@ -1,67 +1,207 @@
-﻿@using static Microsoft.AspNetCore.Components.Web.RenderMode  // ← کلید حل مشکل
-@using Microsoft.AspNetCore.Components.Web
+﻿@* ============================================================
+    صفحه ثبت‌نام اولین شرکت (Register Tenant Page)
+    ============================================================
+    این صفحه نقطه‌ی ورود اولیه به سیستم است. طبق سند ۱۴ (نصب On-Premise
+    تک‌شرکتی)، این صفحه فقط یک‌بار قابل استفاده است. پس از ثبت‌نام
+    اولین شرکت، این صفحه به‌طور خودکار غیرفعال می‌شود و کاربر به
+    صفحه‌ی ورود هدایت می‌گردد.
+
+⚠️ نکته‌ی امنیتی مهم:
+    ============================================================
+    چک «وجود شرکت» در این صفحه صرفاً برای تجربه‌ی کاربری بهتر است
+    (تا کاربر فرم بی‌فایده را نبیند). محافظت واقعی و غیرقابل‌دورزدن
+    همیشه سمت Handler (RegisterTenantHandler) انجام می‌شود — طبق اصل
+    «UI فقط برای UX، API منبع اصلی enforce کردن قوانین است».
+    ============================================================ *@
+
 @page "/register"
 @rendermode InteractiveServer
-@using Erp.Web.Services
 @inject ErpApiClient ApiClient
 @inject IAuthTokenStore TokenStore
 @inject CustomAuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Navigation
+@inject ILogger<RegisterTenant> Logger
 
 <PageTitle>ثبت‌نام شرکت جدید</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
     <MudPaper Elevation="3" Class="pa-8">
-        <MudText Typo="Typo.h4" Class="mb-4">ثبت‌نام شرکت جدید</MudText>
 
-        @* چرا از EditForm + DataAnnotations استفاده می‌کنیم (نه فقط input های ساده):
-           طبق استاندارد رسمی Blazor برای فرم‌ها — امکان نمایش خودکار پیام
-           خطای هر فیلد، بدون نیاز به منطق دستی نمایش خطا برای هر input. *@
-        <EditForm Model="_model" OnValidSubmit="HandleRegisterAsync">
-            <DataAnnotationsValidator />
+        @* ============================================================
+            وضعیت‌های مختلف صفحه (Loading, Closed, Data)
+            ============================================================ *@
 
-            <MudTextField @bind-Value="_model.CompanyName" Label="نام شرکت" Class="mb-3" />
-            <MudTextField @bind-Value="_model.Subdomain" Label="زیردامنه (فقط حروف انگلیسی کوچک)" Class="mb-3" />
-            <MudTextField @bind-Value="_model.DefaultCurrencyCode" Label="کد ارز (مثلاً IRR)" Class="mb-3" />
+        @* ۱. وضعیت بارگذاری (Loading) — در حال بررسی وضعیت ثبت‌نام *@
+        @if (_isCheckingRegistrationStatus)
+        {
+            <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+        }
+        @* ۲. وضعیت بسته (Registration Closed) — سیستم قبلاً راه‌اندازی شده *@
+        else if (_registrationClosed)
+        {
+            @* ⚠️ رفع Gap امنیتی این گفتگو (تصمیم تک‌شرکتی On-Premise، سند ۱۴):
+               این چک سمت UI صرفاً برای تجربه‌ی کاربری بهتر است — تا کاربر
+               فرم بی‌فایده را نبیند؛ محافظت واقعی و غیرقابل‌دورزدن همیشه
+               سمت Handler (RegisterTenantHandler) انجام می‌شود. *@
+            <MudAlert Severity="Severity.Info" Icon="@Icons.Material.Filled.Info">
+                این سیستم قبلاً برای یک شرکت راه‌اندازی شده است.
+                <MudLink Href="/login">به صفحه‌ی ورود بروید</MudLink>
+            </MudAlert>
+        }
+        @* ۳. وضعیت فرم (Registration Form) — سیستم هنوز راه‌اندازی نشده *@
+        else
+        {
+            <MudText Typo="Typo.h4" Class="mb-4" Color="Color.Primary">
+                <b>ثبت‌نام شرکت جدید</b>
+            </MudText>
 
-            <MudDivider Class="my-4" />
-            <MudText Typo="Typo.subtitle1" Class="mb-2">اطلاعات مدیر سیستم</MudText>
+            <EditForm Model="_model" OnValidSubmit="HandleRegisterAsync">
+                <DataAnnotationsValidator />
 
-            <MudTextField @bind-Value="_model.AdminFirstName" Label="نام" Class="mb-3" />
-            <MudTextField @bind-Value="_model.AdminLastName" Label="نام خانوادگی" Class="mb-3" />
-            <MudTextField @bind-Value="_model.AdminUsername" Label="نام کاربری" Class="mb-3" />
-            <MudTextField @bind-Value="_model.AdminPassword" Label="رمز عبور" InputType="InputType.Password" Class="mb-3" />
+                @* ============================================================
+                    بخش ۱: اطلاعات شرکت
+                    ============================================================ *@
+                <MudText Typo="Typo.subtitle1" Class="mb-3">اطلاعات شرکت</MudText>
 
-            @if (!string.IsNullOrWhiteSpace(_errorMessage))
-            {
-                @* چرا خطا اینجا با MudAlert نمایش داده می‌شود (نه فقط متن ساده):
-                   یکدستی بصری با بقیه‌ی کامپوننت‌های MudBlazor پروژه (طبق تصمیم UI Kit سند ۱). *@
-                <MudAlert Severity="Severity.Error" Class="mb-3">@_errorMessage</MudAlert>
-            }
+                @* ⚠️ رفع باگ اصلی این گفتگو: اضافه‌شدن For="..." به هر
+                   فیلد — بدون این، خطای Validation داخلی EditContext وجود
+                   داشت ولی هرگز به کاربر نمایش داده نمی‌شد، و دکمه‌ی Submit
+                   بی‌سروصدا کاری انجام نمی‌داد. *@
+                <MudTextField @bind-Value="_model.CompanyName"
+                              For="@(() => _model.CompanyName)"
+                              Label="نام شرکت"
+                              Variant="Variant.Outlined"
+                              Class="mb-3" />
 
-            <MudButton ButtonType="ButtonType.Submit"
-                       Variant="Variant.Filled"
-                       Color="Color.Primary"
-                       FullWidth="true"
-                       Disabled="_isSubmitting">
-                @(_isSubmitting ? "در حال ثبت..." : "ثبت‌نام")
-            </MudButton>
-        </EditForm>
+                <MudTextField @bind-Value="_model.Subdomain"
+                              For="@(() => _model.Subdomain)"
+                              Label="زیردامنه (فقط حروف انگلیسی کوچک)"
+                              Variant="Variant.Outlined"
+                              Class="mb-3" />
+
+                <MudTextField @bind-Value="_model.DefaultCurrencyCode"
+                              For="@(() => _model.DefaultCurrencyCode)"
+                              Label="کد ارز (مثلاً IRR)"
+                              Variant="Variant.Outlined"
+                              Class="mb-3" />
+
+                <MudDivider Class="my-4" />
+
+                @* ============================================================
+                    بخش ۲: اطلاعات مدیر سیستم
+                    ============================================================ *@
+                <MudText Typo="Typo.subtitle1" Class="mb-3">اطلاعات مدیر سیستم</MudText>
+
+                <MudTextField @bind-Value="_model.AdminFirstName"
+                              For="@(() => _model.AdminFirstName)"
+                              Label="نام"
+                              Variant="Variant.Outlined"
+                              Class="mb-3" />
+
+                <MudTextField @bind-Value="_model.AdminLastName"
+                              For="@(() => _model.AdminLastName)"
+                              Label="نام خانوادگی"
+                              Variant="Variant.Outlined"
+                              Class="mb-3" />
+
+                <MudTextField @bind-Value="_model.AdminUsername"
+                              For="@(() => _model.AdminUsername)"
+                              Label="نام کاربری"
+                              Variant="Variant.Outlined"
+                              Class="mb-3"
+                              autocomplete="username" />
+
+                <MudTextField @bind-Value="_model.AdminPassword"
+                              For="@(() => _model.AdminPassword)"
+                              Label="رمز عبور"
+                              InputType="InputType.Password"
+                              Variant="Variant.Outlined"
+                              Class="mb-4"
+                              autocomplete="new-password" />
+
+                @* نمایش پیام خطا (در صورت وجود) *@
+                @if (!string.IsNullOrWhiteSpace(_errorMessage))
+                {
+                    <MudAlert Severity="Severity.Error" Class="mb-3">@_errorMessage</MudAlert>
+                }
+
+                @* دکمه‌ی ثبت‌نام — در حین ارسال غیرفعال می‌شود *@
+                <MudButton ButtonType="ButtonType.Submit"
+                           Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Size="Size.Large"
+                           FullWidth="true"
+                           Disabled="_isSubmitting">
+                    @(_isSubmitting ? "در حال ثبت..." : "ثبت‌نام")
+                </MudButton>
+
+                <MudText Class="mt-4" Align="Align.Center">
+                    قبلاً ثبت‌نام کرده‌اید؟ <MudLink Href="/login">به صفحه‌ی ورود بروید</MudLink>
+                </MudText>
+            </EditForm>
+        }
     </MudPaper>
 </MudContainer>
 
 @code {
+    // ================================================================
+    // #region Variables
+    // ================================================================
+
+    /// <summary>
+    /// مدل فرم ثبت‌نام شرکت.
+    /// </summary>
     private readonly RegisterTenantFormModel _model = new();
+
+    /// <summary>
+    /// پیام خطا برای نمایش به کاربر (در صورت بروز خطا).
+    /// </summary>
     private string? _errorMessage;
+
+    /// <summary>
+    /// وضعیت در حال ارسال — برای غیرفعال‌سازی دکمه و جلوگیری از ارسال مجدد.
+    /// </summary>
     private bool _isSubmitting;
 
     /// <summary>
-    /// مدل فرم — چرا این جدا از خود RegisterTenantCommand (که در Erp.Shared
-    /// یا Erp.Application تعریف شده) است: طبق قانون رفرنس سند ۱ (بخش ۳)،
-    /// Erp.Web فقط به Erp.Shared رفرنس دارد، نه Erp.Application (که
-    /// RegisterTenantCommand واقعی آن‌جاست)؛ این یک DTO محلی و ساده برای
-    /// خود فرم است که در HandleRegisterAsync به فرمت درخواست HTTP تبدیل می‌شود.
+    /// نشان‌دهندهٔ این‌که ثبت‌نام بسته شده است (سیستم قبلاً راه‌اندازی شده).
     /// </summary>
+    private bool _registrationClosed;
+
+    /// <summary>
+    /// نشان‌دهندهٔ این‌که در حال بررسی وضعیت ثبت‌نام هستیم.
+    /// </summary>
+    private bool _isCheckingRegistrationStatus = true;
+
+    // ================================================================
+    // #endregion
+    // ================================================================
+
+    // ================================================================
+    // #region Form Model
+    // ================================================================
+
+    /// <summary>
+    /// مدل داده‌ای فرم ثبت‌نام شرکت — شامل اعتبارسنجی‌های اولیه.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>اعتبارسنجی‌های اعمال‌شده (سمت کلاینت):</b></para>
+    /// <list type="bullet">
+    /// <item><b>CompanyName:</b> اجباری (Required).</item>
+    /// <item><b>Subdomain:</b> اجباری (Required).</item>
+    /// <item><b>DefaultCurrencyCode:</b> اجباری و دقیقاً ۳ حرف (ISO 4217).</item>
+    /// <item><b>AdminFirstName / AdminLastName:</b> اجباری (Required).</item>
+    /// <item><b>AdminUsername:</b> اجباری (Required).</item>
+    /// <item><b>AdminPassword:</b> اجباری و حداقل ۸ کاراکتر.</item>
+    /// </list>
+    /// <para/>
+    /// <b>اعتبارسنجی‌های پیشرفته (سمت سرور):</b>
+    /// <list type="bullet">
+    /// <item>یکتایی Subdomain در سطح سیستم.</item>
+    /// <item>وجود نداشتن Tenant دیگر (On-Premise تک‌شرکتی).</item>
+    /// <item>اعتبارسنجی قالب Subdomain (فقط حروف کوچک انگلیسی).</item>
+    /// </list>
+    /// </remarks>
     private sealed class RegisterTenantFormModel
     {
         [Required(ErrorMessage = "نام شرکت الزامی است.")]
@@ -87,6 +227,110 @@
         public string AdminPassword { get; set; } = "";
     }
 
+    // ================================================================
+    // #endregion
+    // ================================================================
+
+    // ================================================================
+    // #region Lifecycle Methods
+    // ================================================================
+
+    /// <summary>
+    /// بارگذاری اولیهٔ صفحه — بررسی وضعیت ثبت‌نام.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریو:</b></para>
+    /// کاربر به صفحه‌ی ثبت‌نام وارد می‌شود. سیستم بررسی می‌کند که آیا
+    /// قبلاً شرکتی در سیستم ثبت شده است یا خیر.
+    /// <list type="bullet">
+    /// <item><b>اگر شرکتی وجود داشته باشد:</b> فرم ثبت‌نام نمایش داده نمی‌شود
+    /// و پیام مناسب به کاربر نشان داده می‌شود.</item>
+    /// <item><b>اگر هیچ شرکتی وجود نداشته باشد:</b> فرم ثبت‌نام نمایش داده می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// ⚠️ <b>نکتهٔ امنیتی مهم:</b>
+    /// این چک سمت UI صرفاً برای تجربه‌ی کاربری بهتر است. محافظت واقعی
+    /// در <see cref="RegisterTenantHandler"/> سمت سرور انجام می‌شود. اگر
+    /// کسی این چک را دور بزند و مستقیماً درخواست ارسال کند، سرور آن را
+    /// با پیام خطای مناسب رد می‌کند.
+    /// <para/>
+    /// <b>چرا از Endpoint <c>/for-login</c> استفاده شده است؟</b>
+    /// این Endpoint از قبل برای صفحه‌ی Login ساخته شده بود و دقیقاً
+    /// برای همین منظور («آیا شرکتی وجود دارد؟») طراحی شده است.
+    /// بنابراین نیازی به ساخت یک Endpoint جدید نیست.
+    /// </remarks>
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var response = await ApiClient.GetAsync("/api/v1/tenants/for-login");
+
+            if (response.IsSuccessStatusCode)
+            {
+                var tenants = await response.Content.ReadFromJsonAsync<List<TenantOptionDto>>();
+                _registrationClosed = tenants is { Count: > 0 };
+
+                if (_registrationClosed)
+                {
+                    Logger.LogInformation(
+                        "تلاش برای دسترسی به صفحه‌ی ثبت‌نام در سیستمی که قبلاً راه‌اندازی شده است.");
+                }
+            }
+        }
+        catch (HttpRequestException httpEx)
+        {
+            // خطای شبکه — به کاربر اجازه می‌دهیم فرم را ببیند (سرور در نهایت تصمیم می‌گیرد)
+            Logger.LogWarning(httpEx, "خطای شبکه در بررسی وضعیت ثبت‌نام");
+        }
+        catch (Exception ex)
+        {
+            // سایر خطاها — لاگ می‌کنیم
+            Logger.LogError(ex, "خطای غیرمنتظره در بررسی وضعیت ثبت‌نام");
+        }
+        finally
+        {
+            _isCheckingRegistrationStatus = false;
+        }
+    }
+
+    // ================================================================
+    // #endregion
+    // ================================================================
+
+    // ================================================================
+    // #region Business Logic Methods
+    // ================================================================
+
+    /// <summary>
+    /// ارسال فرم ثبت‌نام و ایجاد شرکت جدید در سیستم.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>سناریوی موفق:</b></para>
+    /// <list type="number">
+    /// <item>ارسال درخواست به <c>/api/v1/tenants/register</c>.</item>
+    /// <item>دریافت اطلاعات Tenant، Admin و توکن‌ها.</item>
+    /// <item>ذخیره توکن‌ها در <see cref="IAuthTokenStore"/>.</item>
+    /// <item>اطلاع‌رسانی به <see cref="CustomAuthenticationStateProvider"/>.</item>
+    /// <item>ریدایرکت به صفحه‌ی اصلی (کاربر بلافاصله لاگین می‌شود).</item>
+    /// </list>
+    /// <para/>
+    /// <b>سناریوی خطا:</b>
+    /// <list type="bullet">
+    /// <item><b>سیستم قبلاً راه‌اندازی شده:</b> خطای Business از سرور با پیام
+    /// «این سیستم قبلاً برای یک شرکت راه‌اندازی شده است...»</item>
+    /// <item><b>Subdomain تکراری:</b> خطای Business از سرور با پیام
+    /// «این زیردامنه قبلاً استفاده شده است.»</item>
+    /// <item><b>خطای شبکه:</b> پیام «ارتباط با سرور برقرار نیست...»</item>
+    /// <item><b>پاسخ نامعتبر:</b> پیام «پاسخ سرور نامعتبر بود.»</item>
+    /// </list>
+    /// <para/>
+    /// <b>مدیریت خطا (Error Handling):</b>
+    /// <list type="bullet">
+    /// <item><b>خطای HTTP:</b> با <see cref="ReadErrorMessageSafelyAsync"/> خوانده می‌شود.</item>
+    /// <item><b>خطای شبکه:</b> با <c>try-catch HttpRequestException</c> مدیریت می‌شود.</item>
+    /// <item><b>سایر خطاها:</b> با <c>try-catch Exception</c> مدیریت می‌شوند و لاگ می‌گردند.</item>
+    /// </list>
+    /// </remarks>
     private async Task HandleRegisterAsync()
     {
         _isSubmitting = true;
@@ -94,6 +338,9 @@
 
         try
         {
+            // ================================================================
+            // مرحله ۱: ارسال درخواست ثبت‌نام به سرور
+            // ================================================================
             var response = await ApiClient.PostAsync("/api/v1/tenants/register", new
             {
                 _model.CompanyName,
@@ -105,17 +352,18 @@
                 _model.AdminLastName
             });
 
+            // ================================================================
+            // مرحله ۲: بررسی پاسخ سرور
+            // ================================================================
             if (!response.IsSuccessStatusCode)
             {
-                // چرا خطا از خود پاسخ سرور خوانده می‌شود (نه یک پیام ثابت
-                // «خطا رخ داد»): تا کاربر پیام واقعی و دقیق Handler سمت
-                // سرور را ببیند (مثلاً «این زیردامنه قبلاً استفاده شده است»)،
-                // طبق همان Result Pattern که در تمام Handler ها رعایت شده.
-                var errorBody = await response.Content.ReadFromJsonAsync<ErrorResponse>();
-                _errorMessage = errorBody?.Error ?? "ثبت‌نام با خطا مواجه شد.";
+                _errorMessage = await ReadErrorMessageSafelyAsync(response);
                 return;
             }
 
+            // ================================================================
+            // مرحله ۳: Parse کردن پاسخ موفق
+            // ================================================================
             var result = await response.Content.ReadFromJsonAsync<RegisterTenantApiResponse>();
             if (result is null)
             {
@@ -123,15 +371,32 @@
                 return;
             }
 
-            // چرا بلافاصله بعد از ثبت‌نام موفق، توکن‌ها ذخیره و کاربر وارد
-            // می‌شود (بدون نیاز به صفحه‌ی Login جدا): طبق طراحی
-            // RegisterTenantHandler که همین ابتدا توکن‌ها را صادر می‌کند —
-            // تجربه‌ی کاربری بهتر، یک مرحله‌ی اضافه (لاگین دستی بعد از
-            // ثبت‌نام) حذف می‌شود.
+            // ================================================================
+            // مرحله ۴: ذخیره توکن‌ها و به‌روزرسانی وضعیت احراز هویت
+            // ================================================================
             await TokenStore.SaveTokensAsync(result.AccessToken, result.RefreshToken);
             AuthStateProvider.NotifyUserChanged();
 
+            Logger.LogInformation(
+                "ثبت‌نام شرکت با موفقیت انجام شد. TenantId: {TenantId}",
+                result.TenantId);
+
+            // ================================================================
+            // مرحله ۵: ریدایرکت به صفحه‌ی اصلی (کاربر بلافاصله لاگین می‌شود)
+            // ================================================================
             Navigation.NavigateTo("/", forceLoad: false);
+        }
+        catch (HttpRequestException httpEx)
+        {
+            // خطای شبکه
+            Logger.LogError(httpEx, "خطای شبکه در ثبت‌نام شرکت");
+            _errorMessage = "ارتباط با سرور برقرار نیست. لطفاً اتصال اینترنت خود را بررسی کنید.";
+        }
+        catch (Exception ex)
+        {
+            // سایر خطاها
+            Logger.LogError(ex, "خطای غیرمنتظره در ثبت‌نام شرکت");
+            _errorMessage = "خطای غیرمنتظره در ثبت‌نام. لطفاً دوباره تلاش کنید.";
         }
         finally
         {
@@ -139,8 +404,86 @@
         }
     }
 
-    private sealed record RegisterTenantApiResponse(
-        Guid TenantId, Guid AdminUserId, string AccessToken, string RefreshToken);
+    /// <summary>
+    /// خواندن مقاوم پیام خطا از پاسخ سرور.
+    /// </summary>
+    /// <param name="response">پاسخ HTTP دریافتی از سرور.</param>
+    /// <returns>پیام خطای استخراج‌شده یا پیام پیش‌فرض.</returns>
+    /// <remarks>
+    /// <para><b>چرا این متد هر دو فرمت را چک می‌کند (نه فقط فرمت رسمی ErrorResponse):</b></para>
+    /// طبق اصلاح این گفتگو، Endpoint اصلی الان فرمت رسمی (<c>message</c>)
+    /// برمی‌گرداند؛ ولی این خواندن مقاوم یک لایه‌ی دفاعی اضافه است — اگر در
+    /// آینده یک Endpoint دیگر (یا یک نسخه‌ی قدیمی که هنوز به‌روزرسانی
+    /// نشده) فرمت قدیمی (<c>error</c>) را برگرداند، کاربر باز هم پیام خطای
+    /// واقعی را می‌بیند، نه یک پیام عمومی بی‌فایده.
+    /// <para/>
+    /// <b>ترتیب بررسی:</b>
+    /// <list type="number">
+    /// <item>ابتدا فیلد رسمی <c>message</c> بررسی می‌شود (فرمت استاندارد فعلی).</item>
+    /// <item>در صورت عدم وجود، فیلد قدیمی <c>error</c> بررسی می‌شود (سازگاری با نسخه‌های قدیمی).</item>
+    /// <item>در صورت عدم وجود هر دو، پیام عمومی بازگردانده می‌شود.</item>
+    /// </list>
+    /// <para/>
+    /// <b>مقاوم‌سازی (Resilience):</b>
+    /// اگر محتوا JSON معتبر نباشد، <c>catch</c> آن را می‌گیرد و پیام پیش‌فرض
+    /// بازگردانده می‌شود تا از کرش کردن برنامه جلوگیری شود.
+    /// </remarks>
+    private static async Task<string> ReadErrorMessageSafelyAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            var rawJson = await response.Content.ReadAsStringAsync();
+            using var doc = System.Text.Json.JsonDocument.Parse(rawJson);
+            var root = doc.RootElement;
 
-    private sealed record ErrorResponse(string Error);
+            // بررسی فیلد رسمی message (فرمت استاندارد فعلی)
+            if (root.TryGetProperty("message", out var messageProp)
+                && messageProp.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                return messageProp.GetString() ?? "خطای نامشخص رخ داد.";
+            }
+
+            // بررسی فیلد قدیمی error (سازگاری با نسخه‌های قدیمی)
+            if (root.TryGetProperty("error", out var errorProp)
+                && errorProp.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                return errorProp.GetString() ?? "خطای نامشخص رخ داد.";
+            }
+
+            return "ثبت‌نام با خطا مواجه شد.";
+        }
+        catch
+        {
+            // اگر محتوا JSON معتبر نبود، پیام پیش‌فرض برگردان
+            return "ثبت‌نام با خطا مواجه شد.";
+        }
+    }
+
+    // ================================================================
+    // #endregion
+    // ================================================================
+
+    // ================================================================
+    // #region Local DTOs
+    // ================================================================
+
+    /// <summary>
+    /// پاسخ سرور پس از ثبت‌نام موفق — شامل شناسه‌های Tenant و Admin و توکن‌ها.
+    /// </summary>
+    private sealed record RegisterTenantApiResponse(
+        Guid TenantId,
+        Guid AdminUserId,
+        string AccessToken,
+        string RefreshToken);
+
+    /// <summary>
+    /// نمای خلاصه از یک شرکت (برای بررسی وجود شرکت).
+    /// </summary>
+    private sealed record TenantOptionDto(
+        Guid Id,
+        string CompanyName);
+
+    // ================================================================
+    // #endregion
+    // ================================================================
 }

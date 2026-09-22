@@ -1,7 +1,60 @@
-﻿@page "/"
+﻿@* ============================================================
+   کامپوننت: Home.razor (داشبورد اصلی سیستم)
+   ============================================================
+   صفحه‌ی پیش‌فرض پس از لاگین موفق.
 
-<PageTitle>Home</PageTitle>
+   ⚠️ نکته‌ی مهم درباره‌ی ریدایرکت (مستندشده در Architecture-Log):
+   ------------------------------------------------------------
+   در ابتدا تصور می‌شد که ریدایرکت کاربر ناشناس باید توسط
+   RedirectToLogin (در سطح Blazor) انجام شود. اما پس از
+   عیب‌یابی چندلایه، مشخص شد که ریشه‌ی واقعی مشکل در
+   Program.cs بود — جایی که OnRedirectToLogin به‌جای
+   ریدایرکت، کد 401 برمی‌گرداند (رفتار مناسب API، ولی
+   نامناسب برای Blazor).
 
-<h1>Hello, world!</h1>
+   حالا که Program.cs درست شده:
+   • کاربر ناشناس به / → HTTP Middleware قبل از رسیدن به
+     Blazor ریدایرکت می‌کند → Blazor اصلاً اجرا نمی‌شود.
+   • کاربر لاگین‌کرده → Middleware اجازه می‌دهد → Blazor
+     با prerender: true رندر می‌شود → UX بهتر (بدون فلش سفید).
 
-Welcome to your new app.
+   پس @rendermode ساده (prerender: true پیش‌فرض) کافی است.
+   ============================================================ *@
+
+@page "/"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+<PageTitle>داشبورد | Polymer-MES</PageTitle>
+
+<MudText Typo="Typo.h5" Color="Color.Primary" Class="mb-6">
+    <b>نمای کلی سیستم</b>
+</MudText>
+
+@* ... بقیه محتوا بدون تغییر ... *@
+<MudGrid>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4 border-solid border-2 mud-border-lines-default" Elevation="0">
+            <MudText Typo="Typo.subtitle2" Color="Color.Secondary">تعداد کاربران</MudText>
+            <MudText Typo="Typo.h4" Class="mt-2">۱۲۴</MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4 border-solid border-2 mud-border-lines-default" Elevation="0">
+            <MudText Typo="Typo.subtitle2" Color="Color.Secondary">کالاهای ثبت‌شده</MudText>
+            <MudText Typo="Typo.h4" Class="mt-2">۳,۴۵۰</MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4 border-solid border-2 mud-border-lines-default" Elevation="0">
+            <MudText Typo="Typo.subtitle2" Color="Color.Secondary">سفارشات باز</MudText>
+            <MudText Typo="Typo.h4" Class="mt-2" Color="Color.Tertiary">۱۸</MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="6" md="3">
+        <MudPaper Class="pa-4 border-solid border-2 mud-border-lines-default" Elevation="0">
+            <MudText Typo="Typo.subtitle2" Color="Color.Secondary">وضعیت سیستم</MudText>
+            <MudText Typo="Typo.h4" Class="mt-2" Color="Color.Success">نرمال</MudText>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
