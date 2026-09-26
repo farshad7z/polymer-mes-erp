@@ -1,5 +1,6 @@
 ﻿using Erp.Application.Common.Interfaces;
 using Erp.Application.Common.Models;
+using Erp.Application.Features.Inventory.Common.Interfaces;
 using Erp.Domain.Entities.Inventory;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -69,7 +70,8 @@ namespace Erp.Application.Features.Inventory.Stock.TransferStock;
 /// </remarks>
 public sealed class TransferStockHandler(
     IApplicationDbContext dbContext,
-    IResourceAccessChecker resourceAccessChecker)
+    IResourceAccessChecker resourceAccessChecker,
+     IStockLevelQueryService stockLevelQueryService)
     : IRequestHandler<TransferStockCommand, Result>
 {
     /// <summary>
